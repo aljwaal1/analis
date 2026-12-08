@@ -30,7 +30,7 @@
 <div id="mapping" class="modal hidden"><div class="modalbox"><div class="head"><div><h2>تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><div id="mapGrid" class="mapgrid"></div><div class="row" style="margin-top:12px"><button id="mapConfirm" class="btn primary">اعتماد البيانات</button></div></div></div><div id="toast" class="toast hidden"></div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script>
-const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}),pct=n=>Number(n||0).toFixed(2)+'%';
+const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString('en-US-u-nu-latn',{maximumFractionDigits:2}),pct=n=>Number(n||0).toFixed(2)+'%';
 let rows=JSON.parse(localStorage.getItem('fas_rows')||'[]'),pending=null,installPrompt=null,webExecutive=null;
 const fields=[['','تجاهل'],['period','الفترة'],['statement','القائمة المالية'],['category','الفئة'],['item','البند/الحساب'],['value','القيمة'],['branch','الفرع'],['costCenter','مركز التكلفة'],['customer','العميل'],['cashflow','نوع التدفق'],['budget','الموازنة'],['currency','العملة']];
 const aliases={period:['الفترة','السنة','الشهر','period','year','date'],statement:['القائمة','القائمة المالية','statement'],category:['الفئة','التصنيف','category','type'],item:['البند','الحساب','الوصف','البيان','item','account','description'],value:['القيمة','المبلغ','الرصيد','value','amount','balance'],branch:['الفرع','branch'],costCenter:['مركز التكلفة','cost center','costcenter'],customer:['العميل','customer','client'],cashflow:['نوع التدفق','التدفق النقدي','cashflow','cash flow'],budget:['الموازنة','budget'],currency:['العملة','currency']};

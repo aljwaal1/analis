@@ -1,3 +1,4 @@
+import { arabicDisplayLocale, arabicNumberFormat, reportDateFormat } from './display-format.js';
 import './style.css';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
@@ -64,12 +65,12 @@ function currencyCode() {
 function money(v, compact = false) {
   const code = currencyCode();
   try {
-    return new Intl.NumberFormat('ar', { style:'currency', currency:code, maximumFractionDigits:0, notation: compact ? 'compact' : 'standard' }).format(n(v));
+    return arabicNumberFormat({ style:'currency', currency:code, maximumFractionDigits:0, notation: compact ? 'compact' : 'standard' }).format(n(v));
   } catch {
-    return `${new Intl.NumberFormat('ar',{maximumFractionDigits:0}).format(n(v))} ${code}`;
+    return `${arabicNumberFormat({maximumFractionDigits:0}).format(n(v))} ${code}`;
   }
 }
-function number(v) { return new Intl.NumberFormat('ar',{maximumFractionDigits:0}).format(n(v)); }
+function number(v) { return arabicNumberFormat({maximumFractionDigits:0}).format(n(v)); }
 function normalizePeriod(v) {
   if (v instanceof Date && !Number.isNaN(v.getTime())) return String(v.getFullYear());
   if (typeof v === 'number' && v > 30000 && v < 70000) {
@@ -248,7 +249,7 @@ function chart(name, canvasId, config) {
   state.charts[name] = new Chart(canvas, {
     ...config,
     options: {
-      responsive:true, maintainAspectRatio:false,
+      responsive:true, maintainAspectRatio:false, locale:arabicDisplayLocale,
       interaction:{mode:'index',intersect:false},
       plugins:{legend:{display:false},tooltip:{rtl:true,textDirection:'rtl'},...(config.options?.plugins||{})},
       scales: config.type === 'doughnut' ? undefined : {x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'#edf2f5'},ticks:{font:{size:10}}},...(config.options?.scales||{})},
@@ -304,7 +305,8 @@ function renderDashboard() {
   chart('trend','trendChart',{type:'line',data:{labels:ok?ps:[],datasets:[{label:'الإيرادات',data:trend.map(x=>x?.revenue??null),borderColor:'#137369',pointStyle:'circle'},{label:'المصروفات',data:trend.map(x=>x?.expenses??null),borderColor:'#a2461b',pointStyle:'triangle',borderDash:[6,3]},{label:'نتيجة الفترة',data:trend.map(x=>x?.profit??null),borderColor:'#235996',pointStyle:'rect',borderDash:[2,3]}]}});
   const exp=ok?now.pareto.filter(x=>Number.isFinite(x.share)&&x.value>=0).slice(0,6):[];
   chart('expense','expenseChart',{type:'doughnut',data:{labels:exp.map(x=>x.label),datasets:[{data:exp.map(x=>x.value),backgroundColor:['#0e9384','#2765b0','#e27d60','#c77816','#775da6','#6b7f90'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{display:true,position:'bottom',rtl:true,labels:{boxWidth:10,font:{size:10}}}}}});
-  const formatChartValue=value=>Number.isFinite(value)?escapeHtml(new Intl.NumberFormat('ar',{maximumFractionDigits:2}).format(value)+(now.currency?' '+now.currency:'')):'—';
+  const chartNumbers=arabicNumberFormat({maximumFractionDigits:2});
+  const formatChartValue=value=>Number.isFinite(value)?escapeHtml(chartNumbers.format(value)+(now.currency?' '+now.currency:'')):'—';
   const showChartTable=(id, label, cols, entries)=>{
     $(id).innerHTML=entries.length?`<div class="table-wrap" role="region" tabindex="0" aria-label="${label}"><table><caption class="visually-hidden">${label}</caption><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${entries.map(([name,...values])=>`<tr><th scope="row">${escapeHtml(name)}</th>${values.map(v=>`<td>${formatChartValue(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="empty-state">لا تتوفر بيانات قابلة للعرض.</p>';
   };
@@ -413,7 +415,7 @@ function renderReport() {
   currency.replaceChildren(new Option('اختيار تلقائي',''),...available.filter(Boolean).map(c=>new Option(c,c)));
   if (available.includes(retained)) currency.value=retained;
   const report=currentReport();
-  $('reportDate').textContent=new Intl.DateTimeFormat('ar',{dateStyle:'long',timeStyle:'short'}).format(new Date());
+  $('reportDate').textContent=reportDateFormat(new Date());
   $('reportContent').className='';
   $('reportContent').innerHTML=reportMarkup(report);
   $('printReportBtn').disabled=$('exportSummaryBtn').disabled=report.status!=='ok';

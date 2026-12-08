@@ -48,3 +48,28 @@ test('report refuses to combine mixed currencies and gives no fictitious figures
  assert.match(html,/عملات متعددة/);
  assert.doesNotMatch(html,/<table/);
 });
+
+test('generated executive and printable report amounts use Western digits without changing imported text',async()=>{
+ // Model an ICU installation where plain "ar" defaults to Eastern digits.
+ const nativeNumberFormat=Intl.NumberFormat;
+ let views;
+ Intl.NumberFormat=function (locale, options) {
+  return new nativeNumberFormat(locale==='ar'?'ar-EG-u-nu-arab':locale,options);
+ };
+ try {
+  views=await import('../mobile/src/executive-view.js?regional-ar-numerals');
+ } finally {
+  Intl.NumberFormat=nativeNumberFormat;
+ }
+ const {reportMarkup,executiveMarkup}=views;
+ const {buildExecutiveReport}=await import('../mobile/src/executive-engine.js');
+ const rows=[{...revenue,item:'خدمة',period:'2025',value:importedAmount('١٬٢٣٤٫٥٦')},
+   {statement:'income',category:'المصروفات',item:'تكلفة',period:'2025',currency:'SAR',value:importedAmount('۲۵۰۰٫۳۱')}];
+ const report=reportMarkup(buildExecutiveReport(rows,'2025',null,{currency:'SAR',company:'المؤسسة ١'}));
+ const cards=executiveMarkup(executiveModel(rows,'2025',null,'SAR'));
+ assert.match(report,/-1,265\.75/);
+ assert.match(cards,/1,234\.56/);
+ assert.doesNotMatch(cards,/[٠-٩۰-۹]/);
+ assert.match(report,/المؤسسة ١/);
+ assert.doesNotMatch(report.replace('المؤسسة ١','المؤسسة'),/[٠-٩۰-۹]/);
+});

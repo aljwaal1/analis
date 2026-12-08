@@ -1,3 +1,4 @@
+import { arabicNumberFormat } from './mobile/src/display-format.js';
 import { analyzePeriod, comparePeriods, normalizeLabel } from './mobile/src/executive-engine.js';
 
 function canonicalStatement(input) {
@@ -26,7 +27,7 @@ const choices={
  operatingCash:['التدفق النقدي التشغيلي','صافي التدفقات من التشغيل'],
  debt:['المديونية','الدين المحدد، لا إجمالي الالتزامات']
 };
-const numbers=new Intl.NumberFormat('ar',{maximumFractionDigits:2});
+const numbers=arabicNumberFormat({maximumFractionDigits:2});
 const show=(value,unit='')=>Number.isFinite(value)?numbers.format(value)+(unit?' '+unit:''):'—';
 const el=(tag,value)=>{const e=document.createElement(tag);if(value!=null)e.textContent=value;return e};
 

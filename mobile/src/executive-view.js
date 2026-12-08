@@ -1,6 +1,7 @@
+import { arabicNumberFormat } from './display-format.js';
 import { analyzePeriod, comparePeriods } from './executive-engine.js';
 
-const number = new Intl.NumberFormat('ar', {maximumFractionDigits:2});
+const number = arabicNumberFormat({maximumFractionDigits:2});
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const out = (value, unit='') => Number.isFinite(value) ? number.format(value)+(unit ? ' '+esc(unit) : '') : '—';
 const signed = (value, unit) => (Number.isFinite(value)&&value>0 ? '+' : '')+out(value,unit);
