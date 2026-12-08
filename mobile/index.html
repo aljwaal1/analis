@@ -9,7 +9,8 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" tabindex="-1" aria-label="أقسام المحلل المالي">
+      <button id="closeMenuBtn" class="icon-btn mobile-only drawer-close" type="button" aria-label="إغلاق القائمة">×</button>
       <div class="brand">
         <div class="brand-mark">م</div>
         <div>
@@ -19,14 +20,14 @@
       </div>
 
       <nav class="nav-list" aria-label="التنقل الرئيسي">
-        <button class="nav-item active" data-view="dashboard"><span>◫</span> لوحة القيادة</button>
-        <button class="nav-item" data-view="import"><span>⇧</span> استيراد البيانات</button>
-        <button class="nav-item" data-view="quality"><span>✓</span> جودة البيانات</button>
-        <button class="nav-item" data-view="statements"><span>▤</span> القوائم المالية</button>
-        <button class="nav-item" data-view="ratios"><span>%</span> النسب المالية</button>
-        <button class="nav-item" data-view="comparisons"><span>⇄</span> المقارنات</button>
-        <button class="nav-item" data-view="insights"><span>✦</span> التحليل التنفيذي</button>
-        <button class="nav-item" data-view="reports"><span>▣</span> التقارير والتصدير</button>
+        <button class="nav-item active" data-view="dashboard" aria-current="page"><span aria-hidden="true">◫</span> لوحة القيادة</button>
+        <button class="nav-item" data-view="import"><span aria-hidden="true">⇧</span> استيراد البيانات</button>
+        <button class="nav-item" data-view="quality"><span aria-hidden="true">✓</span> جودة البيانات</button>
+        <button class="nav-item" data-view="statements"><span aria-hidden="true">▤</span> القوائم المالية</button>
+        <button class="nav-item" data-view="ratios"><span aria-hidden="true">%</span> النسب المالية</button>
+        <button class="nav-item" data-view="comparisons"><span aria-hidden="true">⇄</span> المقارنات</button>
+        <button class="nav-item" data-view="insights"><span aria-hidden="true">✦</span> التحليل التنفيذي</button>
+        <button class="nav-item" data-view="reports"><span aria-hidden="true">▣</span> التقارير والتصدير</button>
       </nav>
 
       <div class="sidebar-foot">
@@ -37,15 +38,15 @@
 
     <main class="main-area">
       <header class="topbar">
-        <button id="menuBtn" class="icon-btn mobile-only" aria-label="فتح القائمة">☰</button>
+        <button id="menuBtn" class="icon-btn mobile-only" aria-label="فتح القائمة" aria-controls="sidebar" aria-expanded="false">☰</button>
         <div class="top-title">
-          <h1 id="pageTitle">لوحة القيادة</h1>
+          <h1 id="pageTitle" tabindex="-1">لوحة القيادة</h1>
           <p id="pageSubtitle">ملخص تنفيذي للأداء المالي وأهم التنبيهات</p>
         </div>
         <div class="top-actions">
-          <select id="globalPeriod" class="control compact" aria-label="الفترة"></select>
+          <select id="globalPeriod" class="control compact" aria-label="فترة لوحة القيادة والتقرير"></select>
           <button id="loadSampleBtn" class="btn ghost">بيانات تجريبية</button>
-          <button id="quickImportBtn" class="btn primary">استيراد ملف</button>
+          <button id="quickImportBtn" class="btn primary"><span class="import-symbol" aria-hidden="true">⇧</span> استيراد</button>
         </div>
       </header>
 
@@ -74,7 +75,8 @@
               <div><span class="eyebrow">اتجاه الأداء</span><h3>الإيرادات والمصروفات والربح</h3></div>
               <div class="legend"><span class="rev-dot"></span>إيرادات <span class="exp-dot"></span>مصروفات <span class="profit-dot"></span>ربح</div>
             </div>
-            <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+            <div class="chart-wrap"><canvas id="trendChart" aria-hidden="true"></canvas></div>
+            <details class="chart-details"><summary>قيم اتجاه الأداء</summary><div id="trendData"></div></details>
           </article>
           <article class="panel">
             <div class="panel-head"><div><span class="eyebrow">الأولوية</span><h3>أهم التنبيهات</h3></div></div>
@@ -85,7 +87,8 @@
         <div class="content-grid equal">
           <article class="panel">
             <div class="panel-head"><div><span class="eyebrow">هيكل المصروفات</span><h3>أعلى بنود المصروف</h3></div></div>
-            <div class="chart-wrap small"><canvas id="expenseChart"></canvas></div>
+            <div class="chart-wrap small"><canvas id="expenseChart" aria-hidden="true"></canvas></div>
+            <details class="chart-details"><summary>قيم بنود المصروف</summary><div id="expenseData"></div></details>
           </article>
           <article class="panel">
             <div class="panel-head"><div><span class="eyebrow">الموازنة</span><h3>الفعلي مقابل المخطط</h3></div></div>
@@ -146,8 +149,8 @@
         <div class="section-intro">
           <div><span class="eyebrow">التحليل المالي</span><h2>القوائم المالية والتحليل الأفقي والرأسي</h2><p>قارن الفترات، اعرف مساهمة كل بند، وحدد مصادر التغير الرئيسية.</p></div>
           <div class="filter-row">
-            <select id="statementPeriod" class="control"></select>
-            <select id="statementType" class="control"><option value="income">قائمة الدخل</option><option value="balance">المركز المالي</option><option value="cashflow">التدفقات النقدية</option></select>
+            <select aria-label="فترة القائمة المالية" id="statementPeriod" class="control"></select>
+            <select aria-label="نوع القائمة المالية" id="statementType" class="control"><option value="income">قائمة الدخل</option><option value="balance">المركز المالي</option><option value="cashflow">التدفقات النقدية</option></select>
           </div>
         </div>
         <div id="statementCards" class="kpi-grid compact-grid"></div>
@@ -161,7 +164,7 @@
       <section class="view" id="view-ratios">
         <div class="section-intro">
           <div><span class="eyebrow">مؤشرات الأداء</span><h2>النسب المالية المتقدمة</h2><p>النتيجة، المقارنة بالفترة السابقة، التفسير، ودرجة التقييم.</p></div>
-          <div class="filter-row"><select id="ratioPeriod" class="control"></select><select id="ratioGroup" class="control"><option value="all">كل المجموعات</option><option value="liquidity">السيولة</option><option value="profitability">الربحية</option><option value="leverage">المديونية</option><option value="efficiency">الكفاءة</option><option value="growth">النمو</option></select></div>
+          <div class="filter-row"><select aria-label="فترة النسب المالية" id="ratioPeriod" class="control"></select><select aria-label="مجموعة النسب المالية" id="ratioGroup" class="control"><option value="all">كل المجموعات</option><option value="liquidity">السيولة</option><option value="profitability">الربحية</option><option value="leverage">المديونية</option><option value="efficiency">الكفاءة</option><option value="growth">النمو</option></select></div>
         </div>
         <div id="ratioGrid" class="ratio-grid"></div>
       </section>
@@ -169,7 +172,7 @@
       <section class="view" id="view-comparisons">
         <div class="section-intro">
           <div><span class="eyebrow">تحليل متعدد الأبعاد</span><h2>المقارنات والترتيب</h2><p>قارن الفروع والعملاء ومراكز التكلفة والفترات حسب المقياس المختار.</p></div>
-          <div class="filter-row"><select id="compareDimension" class="control"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option><option value="category">الفئة</option></select><select id="compareMetric" class="control"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">الربح</option><option value="budgetVariance">انحراف الموازنة</option><option value="value">إجمالي القيمة</option></select></div>
+          <div class="filter-row"><select aria-label="بُعد المقارنة" id="compareDimension" class="control"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option><option value="category">الفئة</option></select><select aria-label="مؤشر المقارنة" id="compareMetric" class="control"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">الربح</option><option value="budgetVariance">انحراف الموازنة</option><option value="value">إجمالي القيمة</option></select></div>
         </div>
         <div class="content-grid two-one">
           <article class="panel"><div class="panel-head"><div><span class="eyebrow">المقارنة</span><h3 id="comparisonTitle">النتائج</h3></div></div><div class="chart-wrap"><canvas id="comparisonChart"></canvas></div></article>
@@ -211,14 +214,15 @@
       </section>
     </main>
 
-    <nav class="bottom-nav mobile-only">
-      <button class="bottom-item active" data-view="dashboard">الرئيسية</button>
+    <nav class="bottom-nav mobile-only" aria-label="أقسام سريعة">
+      <button class="bottom-item active" aria-current="page" data-view="dashboard">الرئيسية</button>
       <button class="bottom-item" data-view="ratios">النسب</button>
       <button class="bottom-item" data-view="comparisons">المقارنات</button>
       <button class="bottom-item" data-view="insights">التحليل</button>
+      <button class="bottom-item" data-view="reports">التقارير</button>
     </nav>
 
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
     <div id="overlay" class="overlay hidden"></div>
   </div>
   <script type="module" src="/src/main.js"></script>

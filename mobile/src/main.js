@@ -301,9 +301,15 @@ function renderDashboard() {
   const ps=frequency(period)?periods().filter(p=>frequency(p)===frequency(period)):[period];
   const trend=ok?ps.map(p=>analyzePeriod(rows,p,now.currency?{currency:now.currency}:{}))
         .map(x=>x.status==='ok'&&x.currency===now.currency?x.metrics:null):[];
-  chart('trend','trendChart',{type:'line',data:{labels:ok?ps:[],datasets:[{label:'الإيرادات',data:trend.map(x=>x?.revenue??null),borderColor:'#0e9384'},{label:'المصروفات',data:trend.map(x=>x?.expenses??null),borderColor:'#e27d60'},{label:'نتيجة الفترة',data:trend.map(x=>x?.profit??null),borderColor:'#2765b0'}]}});
+  chart('trend','trendChart',{type:'line',data:{labels:ok?ps:[],datasets:[{label:'الإيرادات',data:trend.map(x=>x?.revenue??null),borderColor:'#137369',pointStyle:'circle'},{label:'المصروفات',data:trend.map(x=>x?.expenses??null),borderColor:'#a2461b',pointStyle:'triangle',borderDash:[6,3]},{label:'نتيجة الفترة',data:trend.map(x=>x?.profit??null),borderColor:'#235996',pointStyle:'rect',borderDash:[2,3]}]}});
   const exp=ok?now.pareto.filter(x=>Number.isFinite(x.share)&&x.value>=0).slice(0,6):[];
   chart('expense','expenseChart',{type:'doughnut',data:{labels:exp.map(x=>x.label),datasets:[{data:exp.map(x=>x.value),backgroundColor:['#0e9384','#2765b0','#e27d60','#c77816','#775da6','#6b7f90'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{display:true,position:'bottom',rtl:true,labels:{boxWidth:10,font:{size:10}}}}}});
+  const formatChartValue=value=>Number.isFinite(value)?escapeHtml(new Intl.NumberFormat('ar',{maximumFractionDigits:2}).format(value)+(now.currency?' '+now.currency:'')):'—';
+  const showChartTable=(id, label, cols, entries)=>{
+    $(id).innerHTML=entries.length?`<div class="table-wrap" role="region" tabindex="0" aria-label="${label}"><table><caption class="visually-hidden">${label}</caption><thead><tr>${cols.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${entries.map(([name,...values])=>`<tr><th scope="row">${escapeHtml(name)}</th>${values.map(v=>`<td>${formatChartValue(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="empty-state">لا تتوفر بيانات قابلة للعرض.</p>';
+  };
+  showChartTable('trendData','قيم اتجاه الأداء',['الفترة','الإيرادات','المصروفات','نتيجة الفترة'],trend.map((metrics,i)=>[ps[i],metrics?.revenue,metrics?.expenses,metrics?.profit]));
+  showChartTable('expenseData','قيم بنود المصروف',['البند','المصروف'],exp.map(x=>[x.label,x.value]));
   const target=$('budgetSummary');
   target.className=ok?'budget-summary':'budget-summary empty-state';
   if(ok) target.innerHTML=budgetView(now);
@@ -452,15 +458,34 @@ function exportSummary(){
 }
 function downloadTemplate(){const csv='\ufeffالفترة,القائمة المالية,الفئة,البند,القيمة,الفرع,مركز التكلفة,العميل,نوع التدفق النقدي,الموازنة,العملة\n2026,قائمة الدخل,الإيرادات,إيرادات الخدمات,0,الرئيسي,الإدارة,عميل أ,تشغيلي,0,SAR';download('financial-analysis-template.csv',csv,'text/csv;charset=utf-8');}
 
-function switchView(view) {
-  $$('.view').forEach(el=>el.classList.toggle('active',el.id===`view-${view}`));
-  $$('.nav-item,.bottom-item').forEach(el=>el.classList.toggle('active',el.dataset.view===view));
-  const [title,sub]=VIEW_META[view]||VIEW_META.dashboard;$('pageTitle').textContent=title;$('pageSubtitle').textContent=sub;
-  $('sidebar').classList.remove('open');$('overlay').classList.add('hidden');
-  if(view==='statements')renderStatements();if(view==='ratios')renderRatios();if(view==='comparisons')renderComparisons();if(view==='insights')renderInsights();if(view==='reports')renderReport();
-  window.scrollTo({top:0,behavior:'smooth'});
+const compactNavigation=window.matchMedia('(max-width:900px)');
+function setDrawer(requested,{restoreFocus=false}={}) {
+  const mobile=compactNavigation.matches, open=mobile&&requested;
+  $('sidebar').classList.toggle('open',open);
+  $('sidebar').inert=mobile&&!open;
+  $('overlay').classList.toggle('hidden',!open);
+  $('menuBtn').setAttribute('aria-expanded',String(open));
+  document.querySelector('.main-area').inert=open;
+  document.querySelector('.bottom-nav').inert=open;
+  if(open) $('closeMenuBtn').focus();
+  else if(restoreFocus&&mobile) $('menuBtn').focus();
 }
-function showToast(text){const el=$('toast');el.textContent=text;el.classList.remove('hidden');clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.classList.add('hidden'),2600);}
+function switchView(view,{focusHeading=false}={}) {
+  if(!VIEW_META[view]) return;
+  $$('.view').forEach(el=>el.classList.toggle('active',el.id===`view-${view}`));
+  $$('.nav-item,.bottom-item').forEach(el=>{
+    const current=el.dataset.view===view;
+    el.classList.toggle('active',current);
+    if(current) el.setAttribute('aria-current','page');
+    else el.removeAttribute('aria-current');
+  });
+  const [title,sub]=VIEW_META[view];$('pageTitle').textContent=title;$('pageSubtitle').textContent=sub;
+  setDrawer(false);
+  if(view==='statements')renderStatements();if(view==='ratios')renderRatios();if(view==='comparisons')renderComparisons();if(view==='insights')renderInsights();if(view==='reports')renderReport();
+  if(focusHeading) $('pageTitle').focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+function showToast(text){const el=$('toast');el.textContent=text;clearTimeout(showToast.t);showToast.t=setTimeout(()=>{el.textContent='';},2600);}
 
 const DB_NAME='financial-analysis-mobile',STORE='app';
 function openDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
@@ -468,9 +493,21 @@ async function saveState(){try{const db=await openDb();await new Promise((res,re
 async function loadState(){try{const db=await openDb();const saved=await new Promise((res,rej)=>{const tx=db.transaction(STORE);const req=tx.objectStore(STORE).get('state');req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error);});db.close();if(saved)Object.assign(state,saved);}catch{const s=localStorage.getItem('financial-state');if(s)Object.assign(state,JSON.parse(s));}}
 
 function bindEvents() {
-  $$('.nav-item,.bottom-item').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view)));
-  $('menuBtn').addEventListener('click',()=>{$('sidebar').classList.add('open');$('overlay').classList.remove('hidden');});
-  $('overlay').addEventListener('click',()=>{$('sidebar').classList.remove('open');$('overlay').classList.add('hidden');});
+  $$('.nav-item,.bottom-item').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view,{focusHeading:true})));
+  const dismissDrawer=()=>setDrawer(false,{restoreFocus:true});
+  $('menuBtn').addEventListener('click',()=>setDrawer(true));
+  $('overlay').addEventListener('click',dismissDrawer);
+  $('closeMenuBtn').addEventListener('click',dismissDrawer);
+  document.addEventListener('keydown',e=>{
+    if(!$('sidebar').classList.contains('open')) return;
+    if(e.key==='Escape'){e.preventDefault();dismissDrawer();}
+    if(e.key==='Tab'){
+      const items=$$('#sidebar button'), edge=e.shiftKey?items[0]:items.at(-1);
+      if(document.activeElement===edge) {e.preventDefault();(e.shiftKey?items.at(-1):items[0]).focus();}
+    }
+  });
+  compactNavigation.addEventListener('change',()=>setDrawer(false));
+  setDrawer(false);
   ['quickImportBtn','chooseFilesBtn'].forEach(id=>$(id).addEventListener('click',e=>{e.stopPropagation();$('fileInput').click();}));
   $('dropZone').addEventListener('click',e=>{if(e.target.id!=='chooseFilesBtn')$('fileInput').click();});
   $('dropZone').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')$('fileInput').click();});
