@@ -1,0 +1,258 @@
+// Pure, offline engine. Inputs are normalized statement rows; null means
+// unavailable/ambiguous, not zero. No currency conversion is inferred.
+export const normalizeLabel = value => String(value ?? '').trim().toLowerCase()
+  .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+  .replace(/[\u064B-\u065F\u0670ـ]/g, '').replace(/[\s_–—-]+/g, ' ');
+const finite = Number.isFinite;
+const total = values => values.reduce((a, b) => a + b, 0);
+const add = (...values) => values.every(finite) ? total(values) : null;
+const sub = (a, b) => finite(a) && finite(b) ? a - b : null;
+const div = (a, b, scale = 1) => finite(a) && finite(b) && b > 0 ? a / b * scale : null;
+const currencyOf = row => String(row.currency ?? '').trim().toUpperCase() || null;
+const N = (row, key = 'item') => normalizeLabel(row[key]);
+const meaningful = x => String(x ?? '').trim() && !/^(?:all|total|overall|الكل|الاجمالي|جميع الفروع)$/.test(normalizeLabel(x));
+const dimensions = ['branch', 'costCenter', 'customer'];
+const hasDimensions = row => dimensions.some(key => meaningful(row[key]));
+const matches = (row, pattern) => pattern.test(N(row));
+
+const names = {
+  revenue: /^(?:(?:total |net )?(?:revenues?|sales|turnover)|(?:اجمالي |صافي )?(?:الايرادات|المبيعات))$/,
+  expense: /^(?:(?:total )?(?:expenses|costs)|(?:اجمالي )?(?:المصروفات|التكاليف))$/,
+  grossProfit: /^(?:gross profit|مجمل الربح|اجمالي الربح|مجمل الخساره)$/,
+  operatingProfit: /^(?:operating (?:profit|income|loss)|ebit|الربح التشغيلي|صافي الربح التشغيلي)$/,
+  profit: /^(?:net (?:profit|income|loss)(?: after tax)?|profit for the period|صافي الربح|صافي الارباح|صافي الخساره|صافي ربح الفتره)$/,
+  cogs: /^(?:cogs|cost of (?:sales|goods sold|revenue)|تكلفه المبيعات|تكلفه البضاعه المباعه|تكلفه الايرادات)$/,
+  operatingExpense: /^(?:total operating expenses|operating expenses|opex|المصروفات التشغيليه|اجمالي المصروفات التشغيليه)$/,
+  assets: /^(?:total assets|اجمالي الاصول|مجموع الاصول)$/,
+  currentAssets: /^(?:(?:total )?current assets|(?:اجمالي |مجموع )?الاصول المتداوله)$/,
+  currentLiabilities: /^(?:(?:total )?current liabilities|(?:اجمالي |مجموع )?(?:الخصوم|الالتزامات) المتداوله)$/,
+  liabilities: /^(?:total liabilities|(?:اجمالي |مجموع )(?:الخصوم|الالتزامات))$/,
+  equity: /^(?:(?:total )?(?:equity|shareholders'? equity)|(?:اجمالي |مجموع )?حقوق الملكيه)$/,
+  cash: /^(?:cash|cash and cash equivalents|النقديه|النقد(?:يه)? وما في حكمه(?:ا)?|النقد ومعادلاته)$/,
+  inventory: /^(?:inventory|inventories|المخزون|مخزون|اجمالي المخزون)$/,
+  receivables: /^(?:trade receivables|accounts receivable|الذمم المدينه|الذمم التجاريه المدينه)$/,
+  payables: /^(?:trade payables|accounts payable|الذمم الدائنه|الذمم التجاريه الدائنه)$/,
+  debt: /^(?:interest bearing debt|total debt|اجمالي الدين|اجمالي القروض)$/,
+  interest: /^(?:interest expense|finance costs|مصروف الفائده|تكاليف التمويل)$/,
+  ebitda: /^(?:ebitda|الربح قبل الفوائد والضرائب والاهلاك والاطفاء)$/,
+  purchases: /^(?:net credit purchases|credit purchases|المشتريات الاجله|صافي المشتريات الاجله)$/,
+  creditSales: /^(?:net credit sales|credit sales|المبيعات الاجله|صافي المبيعات الاجله)$/,
+  capex: /^(?:capital expenditure|capex|purchase of property plant and equipment|شراء اصول|شراء اصول ثابته|النفقات الراسماليه)$/,
+};
+const isSubtotal = row => Object.values(names).some(rx => matches(row, rx)) ||
+  /^(?:total |net (?:cash flow|income|profit)\b|subtotal\b|اجمالي(?: |$)|مجموع(?: |$)|صافي (?:التدفق|الربح|الخساره))/.test(N(row));
+
+function kind(row) {
+  if (row.statement !== 'income') return null;
+  if (matches(row,names.revenue)) return 'revenue';
+  if (matches(row,names.expense) || matches(row,names.cogs) || matches(row,names.operatingExpense)) return 'expense';
+  if ([names.grossProfit,names.operatingProfit,names.profit,names.ebitda].some(rx => matches(row,rx))) return null;
+  const t = N(row,'category') + ' ' + N(row);
+  if (/مصروف|تكلف|رواتب|اجور|ايجار|اهلاك|اطفاء|ضريب|expense|cost|salary|rent|depreciation|amortization|tax/.test(t)) return 'expense';
+  if (/ايراد|مبيعات|revenue|sales|turnover/.test(t)) return 'revenue';
+  return null;
+}
+
+// Company totals take precedence. Multiple indistinguishable totals must
+// agree; conflicting values are not silently selected. Scoped rows prefer
+// the single least granular partition rather than summing orthogonal views.
+function selected(rows) {
+  if (!rows.length) return [];
+  const subset = rows.filter(row => !hasDimensions(row));
+  if (subset.length) return subset;
+  const groups = new Map();
+  for(const row of rows) {
+    const scope = dimensions.filter(key => meaningful(row[key])).join('|');
+    if (!groups.has(scope)) groups.set(scope, []);
+    groups.get(scope).push(row);
+  }
+  const keys = [...groups.keys()];
+  const depth = Math.min(...keys.map(key => key.split('|').length));
+  const minimum = keys.filter(key => key.split('|').length === depth);
+  return minimum.length === 1 ? groups.get(minimum[0]) : null;
+}
+
+function readRows(rows, field = 'value') {
+  const picked = selected(rows);
+  if (!picked?.length) return null;
+  const grouped = new Map();
+  for (const row of picked) {
+    const value = row[field];
+    if (!finite(value) || (field === 'budget' && !provided(row))) return null;
+    const key = JSON.stringify([N(row), ...dimensions.map(k => N(row,k))]);
+    if (grouped.has(key) && grouped.get(key) !== value) return null;
+    grouped.set(key,value);
+  }
+  return total([...grouped.values()]);
+}
+
+const named = (rows, pattern) => readRows(rows.filter(row => matches(row,pattern)));
+const provided = r => finite(r.budget) && (r.budgetProvided === true || (r.budgetProvided !== false && r.budget !== 0));
+
+function incomeBucket(rows, key) {
+  const totals = rows.filter(row => matches(row,names[key]));
+  const details = rows.filter(row => kind(row) === key && !isSubtotal(row));
+  if (totals.length) return { value:readRows(totals), basis:'reported-total', detail:details, rows:totals };
+  if (key === 'expense' && rows.some(row => matches(row,names.cogs) || matches(row,names.operatingExpense))) {
+    // A known cost total can overlap detailed costs; do not infer total expenses.
+    return {value:null,basis:'ambiguous-expense-subtotals',detail:details,rows:[]};
+  }
+  return {value:readRows(details),basis:'identified-detail',detail:details,rows:details};
+}
+
+function cashBucket(rows, type) {
+  const patterns = {
+    operating:/تشغيل|operat/,
+    investing:/استثمار|invest/,
+    financing:/تمويل|financ/
+  };
+  const picked = rows.filter(r => patterns[type].test(N(r,'cashflowType')+' '+N(r,'category')+' '+N(r)));
+  const totals = picked.filter(r => /^(?:صافي|اجمالي|مجموع|net\b|total\b|cash flow from\b)/.test(N(r)));
+  return readRows(totals.length ? totals : picked);
+}
+
+function budgetBucket(bucket, expense = false) {
+  const converted = x => expense && finite(x) ? Math.abs(x) : x;
+  const raw = readRows(bucket.rows,'budget');
+  const actual = converted(bucket.value), planned = converted(raw);
+  const variance = sub(actual,planned);
+  return { actual, planned, variance, variancePercent: div(variance,planned,100),
+    utilization: div(actual,planned,100), remaining: sub(planned,actual),
+    favorable: finite(variance) ? (expense ? variance <= 0 : variance >= 0) : null };
+}
+
+function grouped(rows, dimension, positive = false) {
+  const groups = new Map();
+  for (const r of rows) {
+    const label = N(r,dimension);
+    if (!meaningful(label)) continue;
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(r);
+  }
+  return [...groups.entries()].flatMap(([key,valueRows]) => {
+    const value = readRows(valueRows);
+    return finite(value) ? [{key,label:valueRows[0][dimension],value: positive ? Math.abs(value) : value}] : [];
+  }).sort((a,b) => b.value-a.value || a.key.localeCompare(b.key));
+}
+
+function shares(entries, denominator) {
+  return entries.map(row => ({...row, share: div(row.value,denominator,100)}));
+}
+
+function concentration(revenueBucket) {
+  const customers = grouped(revenueBucket.detail,'customer');
+  const allocated = total(customers.map(row => row.value));
+  const base = revenueBucket.value;
+  // Don't report company concentration if allocated values overlap scope.
+  const ok = finite(base) && base > 0 && allocated >= 0 && allocated <= base + Math.max(1e-8,base*1e-9) &&
+    customers.every(x=>x.value >= 0);
+  return { customers:shares(customers,ok ? base : null), coverage: ok ? div(allocated,base,100) : null,
+    topFiveShare:ok && customers.length ? div(total(customers.slice(0,5).map(x=>x.value)),base,100):null,
+    largestShare:ok && customers.length ? div(customers[0].value,base,100):null };
+}
+
+export function analyzePeriod(rows, period, {currency} = {}) {
+  const basis = rows.filter(row => period && String(row.period) === String(period) && finite(row.value));
+  const currencies = [...new Set(basis.map(currencyOf))];
+  const selectedCurrency = currency ? currencyOf({currency}) : currencies[0];
+  const selectedRows = currency ? basis.filter(row => currencyOf(row) === selectedCurrency) : basis;
+  if (!basis.length || !selectedRows.length || (!currency && currencies.length > 1)) {
+    return {status: !currency && currencies.length > 1 ? 'mixed-currency' : 'no-data',currency:null,
+      currencies,warnings:[],metrics:{},ratios:{},budget:{},comparisons:{},concentration:{},pareto:[],risks:[]};
+  }
+  const income=selectedRows.filter(r=>r.statement==='income'),
+    balance=selectedRows.filter(r=>r.statement==='balance'),
+    cashflow=selectedRows.filter(r=>r.statement==='cashflow');
+  const rev = incomeBucket(income,'revenue'), exp = incomeBucket(income,'expense');
+  const revenue = rev.value, expenses = finite(exp.value) ? Math.abs(exp.value) : null,
+    assets = named(balance,names.assets), currentAssets = named(balance,names.currentAssets),
+    currentLiabilities = named(balance,names.currentLiabilities), inventory = named(balance,names.inventory),
+    cash = named(balance,names.cash), liabilities = named(balance,names.liabilities),
+    equity = named(balance,names.equity), debt = named(balance,names.debt),
+    receivables = named(balance,names.receivables), payables = named(balance,names.payables),
+    cogs = named(income,names.cogs), opex = named(income,names.operatingExpense),
+    interest = named(income,names.interest), ebitda = named(income,names.ebitda),
+    profit = income.some(r=>matches(r,names.profit)) ? named(income,names.profit) : sub(revenue, expenses),
+    grossProfit = income.some(r=>matches(r,names.grossProfit)) ? named(income,names.grossProfit) : sub(revenue,finite(cogs)?Math.abs(cogs):null),
+    operatingProfit = income.some(r=>matches(r,names.operatingProfit)) ? named(income,names.operatingProfit) : sub(grossProfit,finite(opex)?Math.abs(opex):null),
+    operatingCash = cashBucket(cashflow,'operating'), investingCash = cashBucket(cashflow,'investing'),
+    financingCash = cashBucket(cashflow,'financing'), capex = named(cashflow,names.capex),
+    workingCapital = sub(currentAssets,currentLiabilities), netCashFlow = add(operatingCash,investingCash,financingCash),
+    freeCashFlow = sub(operatingCash,finite(capex)?Math.abs(capex):null);
+  const metrics={revenue,expenses,grossProfit,operatingProfit,profit,assets,currentAssets,currentLiabilities,
+    inventory,cash,liabilities,equity,debt,receivables,payables,workingCapital,operatingCash,investingCash,financingCash,
+    netCashFlow,freeCashFlow,ebitda, profitMargin:div(profit,revenue,100)};
+  const ratios={
+    currentRatio:div(currentAssets,currentLiabilities),quickRatio:div(add(cash,receivables),currentLiabilities),
+    cashRatio:div(cash,currentLiabilities),workingCapital,grossMargin:div(grossProfit,revenue,100),
+    operatingMargin:div(operatingProfit,revenue,100),netMargin:metrics.profitMargin,ebitdaMargin:div(ebitda,revenue,100),
+    debtRatio:div(liabilities,assets,100),debtToEquity:div(debt,equity),equityMultiplier:div(assets,equity),
+    interestCoverage:div(operatingProfit,finite(interest)?Math.abs(interest):null),
+    netDebtToEbitda:div(sub(debt,cash),ebitda),operatingCashToProfit:div(operatingCash,profit)};
+  const budget={revenue:budgetBucket(rev),expenses:budgetBucket(exp,true)};
+  const concentrationData = concentration(rev);
+  const warnings=[];
+  if (!income.length) warnings.push('missing-income');
+  if (!balance.length) warnings.push('missing-balance');
+  if (!cashflow.length) warnings.push('missing-cashflow');
+  if (!selectedCurrency) warnings.push('currency-unspecified');
+  if (finite(assets) && finite(liabilities) && finite(equity) &&
+      Math.abs(assets-liabilities-equity)>Math.max(.01,Math.abs(assets)*.0001)) warnings.push('unbalanced');
+  if (revenue == null && income.length) warnings.push('revenue-unavailable');
+  if (expenses == null && income.length) warnings.push('expenses-unavailable');
+  const risks=[];
+  if (finite(ratios.currentRatio) && ratios.currentRatio < 1) risks.push({code:'current-ratio-below-one',severity:'high',value:ratios.currentRatio});
+  if (finite(operatingCash) && operatingCash<0) risks.push({code:'negative-operating-cash',severity:profit>0?'high':'medium',value:operatingCash});
+  if (budget.expenses.favorable === false) risks.push({code:'expense-budget-overrun',severity:budget.expenses.variancePercent>10?'high':'medium',value:budget.expenses.variance});
+  if (concentrationData.largestShare>=30) risks.push({code:'customer-concentration',severity:concentrationData.largestShare>=50?'high':'medium',value:concentrationData.largestShare});
+  const expenseItems=shares(grouped(exp.detail,'item',true),expenses);
+  const safeExpenseShares=expenseItems.every(item=>item.share==null || (item.share>=0 && item.share<=100)) &&
+    (!finite(expenses) || total(expenseItems.map(item=>item.value))<=expenses+Math.max(.01,expenses*1e-9));
+  let cumulative = 0;
+  const pareto=expenseItems.map(item=>{
+    cumulative += item.share ?? 0;
+    return {...item,share:safeExpenseShares?item.share:null,cumulativeShare:safeExpenseShares && item.share!=null?cumulative:null};
+  });
+  const comparisons=Object.fromEntries(['branch','costCenter'].map(dimension=>[dimension,{
+    revenue:grouped(rev.detail,dimension), expenses:grouped(exp.detail,dimension,true)
+  }]));
+  return {status:'ok',currency:selectedCurrency,currencies,warnings,metrics,ratios,budget,comparisons,
+    concentration:concentrationData,pareto,risks, basis:{revenue:rev.basis,expenses:exp.basis,
+      profit:income.some(r=>matches(r,names.profit))?'reported':'identified-income-less-expenses'},
+    detail:{revenue:grouped(rev.detail,'item'),expenses:grouped(exp.detail,'item',true)}};
+}
+
+function periodRank(period) {
+  const m = /^(\d{4})(?:-(0[1-9]|1[0-2])|-?Q([1-4]))?$/i.exec(String(period));
+  if (!m) return null;
+  if (m[2]) return {frequency:'month',index:Number(m[1])*12+Number(m[2])-1,days:new Date(Date.UTC(+m[1],+m[2],0)).getUTCDate()};
+  if (m[3]) return {frequency:'quarter',index:Number(m[1])*4+Number(m[3])-1};
+  return {frequency:'year',index:Number(m[1]),days:(Date.UTC(+m[1]+1,0)-Date.UTC(+m[1],0))/864e5};
+}
+
+function delta(current,previous) {
+  const change=sub(current,previous);
+  return {current:current??null,previous:previous??null,change,percent:div(change,previous,100),
+    direction:!finite(change)?null:change>0?'up':change<0?'down':'flat'};
+}
+
+function drivers(current,previous) {
+  const a=new Map(current.map(x=>[x.key,x])), b=new Map(previous.map(x=>[x.key,x]));
+  return [...new Set([...a.keys(),...b.keys()])].flatMap(key=>{
+    const c=a.get(key), p=b.get(key);
+    // An unmatched row is not demonstrably a new/removed ledger line.
+    return c&&p ? [{key,label:c.label,...delta(c.value,p.value)}] : [];
+  }).sort((x,y)=>Math.abs(y.change)-Math.abs(x.change));
+}
+
+export function comparePeriods(rows,current,previous,options) {
+  const a=analyzePeriod(rows,current,options),b=analyzePeriod(rows,previous,options);
+  const x=periodRank(current),y=periodRank(previous);
+  if (a.status!=='ok'||b.status!=='ok'||a.currency!==b.currency||!x||!y||
+    x.frequency!==y.frequency||x.index<=y.index || x.index-y.index!==1) {
+    return {comparable:false,reason:'missing-mixed-or-nonadjacent-period',metrics:{},revenueDrivers:[],expenseDrivers:[]};
+  }
+  const metrics=Object.fromEntries(Object.keys(a.metrics).map(k=>[k,delta(a.metrics[k],b.metrics[k])]));
+  return {comparable:true,currency:a.currency,metrics,revenueDrivers:drivers(a.detail.revenue,b.detail.revenue),
+    expenseDrivers:drivers(a.detail.expenses,b.detail.expenses)};
+}

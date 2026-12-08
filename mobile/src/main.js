@@ -1,6 +1,9 @@
 import './style.css';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
+import { analyzePeriod } from './executive-engine.js';
+import { executiveModel, executiveCards, riskMarkup, executiveMarkup, importedAmount, budgetView } from './executive-view.js';
+
 
 const FIELD_ALIASES = {
   period: ['الفترة','السنة','الشهر','التاريخ','period','year','month','date'],
@@ -251,19 +254,25 @@ function normalizeRows(rawRows) {
   }
   return rawRows.map((raw,index) => {
     const category = clean(raw[map.category]);
+    const value = importedAmount(raw[map.value]);
+    const budget = importedAmount(raw[map.budget]);
+    const currency = clean(raw[map.currency]);
     return {
       id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2,8)}`,
       period: normalizePeriod(raw[map.period]),
       statement: normalizeStatement(raw[map.statement],category),
       category,
       item: clean(raw[map.item]),
-      value: n(raw[map.value]),
+      value: value ?? 0,
+      valueProvided: value !== null,
       branch: clean(raw[map.branch]),
       costCenter: clean(raw[map.costCenter]),
       customer: clean(raw[map.customer]),
       cashflowType: clean(raw[map.cashflowType]),
-      budget: n(raw[map.budget]),
-      currency: clean(raw[map.currency]) || 'SAR'
+      budget: budget ?? 0,
+      budgetProvided: budget !== null,
+      currency: currency || 'SAR',
+      currencyProvided: Boolean(currency)
     };
   }).filter(r => r.period || r.item || r.value);
 }
@@ -304,27 +313,36 @@ function kpiCard(label,value,delta,foot='',tone='') {
   return `<article class="kpi-card ${tone}"><div class="kpi-label">${escapeHtml(label)}</div><div class="kpi-value">${value}</div><div class="kpi-foot"><span>${escapeHtml(foot)}</span><span class="delta ${deltaClass}">${Number.isFinite(delta)?`${delta>=0?'▲':'▼'} ${pct(Math.abs(delta))}`:'—'}</span></div></article>`;
 }
 
-function renderDashboard() {
-  const period=state.period,m=metrics(period),prev=metrics(previousPeriod(period));
-  const score=healthScore(period); $('healthScore').textContent=state.rows.length?score:'—'; $('scoreRingValue').textContent=score; $('scoreRing').style.background=`conic-gradient(var(--teal-2) ${score*3.6}deg,#ffffff24 0deg)`;
-  $('healthLabel').textContent=!state.rows.length?'حمّل بيانات لبدء التحليل':score>=80?'وضع مالي قوي':score>=65?'وضع جيد مع فرص تحسين':score>=45?'يحتاج متابعة': 'مخاطر مرتفعة';
-  const revG=changePct(m.revenue,prev.revenue),expG=changePct(m.expenses,prev.expenses),profitG=changePct(m.profit,prev.profit),margin=safeDiv(m.profit,m.revenue)*100;
-  $('kpiGrid').innerHTML = state.rows.length ? [
-    kpiCard('الإيرادات',money(m.revenue),revG,`الفترة ${period}`,'success'),
-    kpiCard('المصروفات',money(m.expenses),expG,'مقابل الفترة السابقة',expG>revG?'warning':''),
-    kpiCard('صافي الربح',money(m.profit),profitG,`هامش ${pct(margin)}`,m.profit<0?'danger':'success'),
-    kpiCard('النقدية',money(m.cash),changePct(m.cash,prev.cash),'الرصيد الختامي',m.cash<0?'danger':'')
-  ].join('') : '<div class="empty-state">لا توجد بيانات لعرض المؤشرات.</div>';
-  const insights=generateInsights(period); const headline=insights[0]?.title || 'لا توجد بيانات بعد';
-  $('executiveHeadline').textContent=headline;
-  $('executiveSummary').textContent=state.rows.length ? buildExecutiveSummary(period) : 'استورد ملف Excel أو CSV، أو استخدم البيانات التجريبية لرؤية التحليل الكامل.';
-  $('alertsList').classList.toggle('empty-state',!insights.length); $('alertsList').innerHTML=insights.slice(0,4).map(i=>`<div class="alert-item"><div class="alert-icon ${i.severity==='high'?'danger':i.severity==='medium'?'warning':'info'}">${i.severity==='high'?'!':i.severity==='medium'?'△':'i'}</div><div><strong>${escapeHtml(i.title)}</strong><p>${escapeHtml(i.text)}</p></div></div>`).join('') || 'لا توجد تنبيهات بعد.';
-  const trend=periods().map(metrics);
-  chart('trend','trendChart',{type:'line',data:{labels:trend.map(x=>x.period),datasets:[{label:'الإيرادات',data:trend.map(x=>x.revenue),borderColor:'#0e9384',backgroundColor:'#0e938422',fill:false,tension:.35},{label:'المصروفات',data:trend.map(x=>x.expenses),borderColor:'#e27d60',backgroundColor:'#e27d6022',fill:false,tension:.35},{label:'الربح',data:trend.map(x=>x.profit),borderColor:'#2765b0',backgroundColor:'#2765b022',fill:false,tension:.35}]}});
-  const exp=aggregate(rowsFor(period).filter(isExpense),'item','absValue').slice(0,6);
-  chart('expense','expenseChart',{type:'doughnut',data:{labels:exp.map(x=>x.label),datasets:[{data:exp.map(x=>x.value),backgroundColor:['#0e9384','#2765b0','#e27d60','#c77816','#775da6','#6b7f90'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{display:true,position:'bottom',rtl:true,labels:{boxWidth:10,font:{size:10}}}}}});
-  renderBudget(m);
+function executiveRows() {
+  return state.rows.filter(r=>r.valueProvided!==false).map(r=>r.currencyProvided===false?{...r,currency:''}:r);
 }
+
+function renderDashboard() {
+  const period=state.period, rows=executiveRows();
+  const {now,comparison}=executiveModel(rows,period,previousPeriod(period));
+  const ok=now.status==='ok';
+  $('healthScore').textContent='—';
+  $('scoreRingValue').textContent='—';
+  $('scoreRing').style.background='';
+  $('healthLabel').textContent='لا تتوفر درجة مالية مُعايرة؛ راجع مؤشرات الخطر أدناه.';
+  $('kpiGrid').innerHTML = ok ? executiveCards(now,comparison) : '<div class="empty-state">لا توجد مؤشرات موحّدة لهذه الفترة. عند تعدد العملات اختر عملة في التحليل التنفيذي.</div>';
+  $('executiveHeadline').textContent='التحليل التنفيذي';
+  $('executiveSummary').textContent=ok?'تعكس المؤشرات البنود المتاحة فقط. «—» تعني أن القيمة غير متاحة، لا أنها صفر.':'استورد ملف Excel أو CSV، أو استخدم البيانات التجريبية.';
+  $('alertsList').classList.toggle('empty-state',!ok);
+  $('alertsList').innerHTML=ok?riskMarkup(now):'اختر فترة وعملة لعرض التنبيهات.';
+  const frequency=p=>/^\d{4}$/.test(p)?'year':/^\d{4}-(0[1-9]|1[0-2])$/.test(p)?'month':/^\d{4}-?Q[1-4]$/i.test(p)?'quarter':'';
+  const ps=frequency(period)?periods().filter(p=>frequency(p)===frequency(period)):[period];
+  const trend=ok?ps.map(p=>analyzePeriod(rows,p,now.currency?{currency:now.currency}:{}))
+        .map(x=>x.status==='ok'&&x.currency===now.currency?x.metrics:null):[];
+  chart('trend','trendChart',{type:'line',data:{labels:ok?ps:[],datasets:[{label:'الإيرادات',data:trend.map(x=>x?.revenue??null),borderColor:'#0e9384'},{label:'المصروفات',data:trend.map(x=>x?.expenses??null),borderColor:'#e27d60'},{label:'نتيجة الفترة',data:trend.map(x=>x?.profit??null),borderColor:'#2765b0'}]}});
+  const exp=ok?now.pareto.filter(x=>Number.isFinite(x.share)&&x.value>=0).slice(0,6):[];
+  chart('expense','expenseChart',{type:'doughnut',data:{labels:exp.map(x=>x.label),datasets:[{data:exp.map(x=>x.value),backgroundColor:['#0e9384','#2765b0','#e27d60','#c77816','#775da6','#6b7f90'],borderWidth:0}]},options:{cutout:'65%',plugins:{legend:{display:true,position:'bottom',rtl:true,labels:{boxWidth:10,font:{size:10}}}}}});
+  const target=$('budgetSummary');
+  target.className=ok?'budget-summary':'budget-summary empty-state';
+  if(ok) target.innerHTML=budgetView(now);
+  else target.textContent='لا توجد موازنة موحّدة لهذه الفترة.';
+}
+
 function buildExecutiveSummary(period) {
   const m=metrics(period),prev=metrics(previousPeriod(period)),rg=changePct(m.revenue,prev.revenue),eg=changePct(m.expenses,prev.expenses),margin=safeDiv(m.profit,m.revenue)*100;
   const parts=[];
@@ -334,15 +352,6 @@ function buildExecutiveSummary(period) {
   if (m.budgetExpenses) parts.push(`مع استهلاك ${pct(safeDiv(m.expenses,m.budgetExpenses)*100)} من موازنة المصروفات`);
   return parts.join('، ') + '.';
 }
-function renderBudget(m) {
-  const target=$('budgetSummary');
-  if (!m.budgetExpenses && !m.budgetRevenue){target.className='budget-summary empty-state';target.innerHTML='لا توجد بيانات موازنة.';return;}
-  target.className='budget-summary'; const rows=[];
-  if(m.budgetRevenue){const x=safeDiv(m.revenue,m.budgetRevenue)*100;rows.push(['تحقق الإيرادات',x,m.revenue,m.budgetRevenue]);}
-  if(m.budgetExpenses){const x=safeDiv(m.expenses,m.budgetExpenses)*100;rows.push(['استهلاك المصروفات',x,m.expenses,m.budgetExpenses]);}
-  target.innerHTML=rows.map(([label,x,actual,budget])=>`<div class="budget-row"><strong>${label}</strong><span>${pct(x)} · ${money(actual)} / ${money(budget)}</span><div class="budget-bar"><i class="${x>100?'over':''}" style="width:${clamp(x,0,140)/1.4}%"></i></div></div>`).join('');
-}
-
 function renderImport() {
   const q=state.quality||qualityCheck();
   $('importStats').innerHTML=[['السجلات',number(state.rows.length)],['الفترات',number(periods().length)],['جودة البيانات',`${q.score}%`]].map(([l,v])=>`<div class="mini-stat"><strong>${v}</strong><span>${l}</span></div>`).join('');
@@ -415,9 +424,16 @@ function renderComparisons() {
 }
 
 function renderInsights() {
-  const p=$('insightPeriod').value||state.period,items=generateInsights(p),high=items.filter(i=>i.severity==='high').length,medium=items.filter(i=>i.severity==='medium').length;
-  $('insightSummaryCards').innerHTML=[kpiCard('إجمالي الملاحظات',number(items.length),NaN,`الفترة ${p}`),kpiCard('عالية الأهمية',number(high),NaN,'تحتاج إجراء',high?'danger':'success'),kpiCard('متوسطة',number(medium),NaN,'تحتاج متابعة',medium?'warning':'success'),kpiCard('درجة الصحة',`${healthScore(p)}%`,NaN,'تقييم مركب','success')].join('');
-  $('insightFeed').classList.toggle('empty-state',!items.length); $('insightFeed').innerHTML=items.map(i=>`<article class="insight-card ${i.severity}"><div class="insight-head"><strong>${escapeHtml(i.title)}</strong><span class="severity">${i.severity==='high'?'عالية':i.severity==='medium'?'متوسطة':'معلومة'}</span></div><p>${escapeHtml(i.text)}</p><div class="insight-action"><b>الإجراء المقترح:</b> ${escapeHtml(i.action)}</div></article>`).join('')||'حمّل البيانات لعرض التحليل الذكي.';
+  const period=$('insightPeriod').value||state.period, previous=$('executivePrevious'), currency=$('executiveCurrency');
+  const rows=executiveRows(), prior=periods().filter(p=>p!==period);
+  const setOptions=(select,empty,options)=>{
+    const retained=select.value;
+    select.replaceChildren(new Option(empty,''),...options.filter(Boolean).map(v=>new Option(v,v)));
+    if(options.includes(retained)) select.value=retained;
+  };
+  setOptions(previous,'السابق تلقائيًا',prior);
+  setOptions(currency,'تلقائي',analyzePeriod(rows,period).currencies);
+  $('insightFeed').innerHTML=executiveMarkup(executiveModel(rows,period,previous.value||previousPeriod(period),currency.value));
 }
 
 function renderReport() {
@@ -489,7 +505,7 @@ function bindEvents() {
   $('statementPeriod').addEventListener('change',renderStatements);$('statementType').addEventListener('change',renderStatements);
   $('ratioPeriod').addEventListener('change',renderRatios);$('ratioGroup').addEventListener('change',renderRatios);
   $('compareDimension').addEventListener('change',renderComparisons);$('compareMetric').addEventListener('change',renderComparisons);
-  $('insightPeriod').addEventListener('change',renderInsights);$('runQualityBtn').addEventListener('click',()=>{state.quality=qualityCheck();renderQuality();showToast('اكتمل فحص جودة البيانات');});
+  ['insightPeriod','executivePrevious','executiveCurrency'].forEach(id=>$(id).addEventListener('change',renderInsights));$('runQualityBtn').addEventListener('click',()=>{state.quality=qualityCheck();renderQuality();showToast('اكتمل فحص جودة البيانات');});
   $('exportJsonBtn').addEventListener('click',exportJson);$('exportCsvBtn').addEventListener('click',exportCsv);$('exportSummaryBtn').addEventListener('click',exportSummary);$('printReportBtn').addEventListener('click',()=>window.print());$('downloadTemplateBtn').addEventListener('click',downloadTemplate);
 }
 

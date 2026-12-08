@@ -1,5 +1,6 @@
 const { app, BrowserWindow, shell } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
 
 let mainWindow;
 
@@ -21,7 +22,10 @@ function createWindow() {
     }
   });
 
-  const indexPath = path.join(process.resourcesPath, 'app-dist', 'index.html');
+  const indexPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'app-dist', 'index.html')
+    : path.resolve(__dirname, '../mobile/dist/index.html');
+  const indexURL = pathToFileURL(indexPath).href;
   mainWindow.loadFile(indexPath);
 
   mainWindow.once('ready-to-show', () => {
@@ -35,7 +39,7 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) {
+    if (url.split('#', 1)[0] !== indexURL) {
       event.preventDefault();
       if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     }

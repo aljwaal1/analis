@@ -9,3 +9,15 @@
 @media(max-width:900px){.mobile-only{display:inline-flex}.sidebar{transform:translateX(110%);transition:.22s}.sidebar.open{transform:none}.main-area{margin-right:0;padding-bottom:76px}.topbar{padding:13px 15px}.top-title p{display:none}.top-actions .ghost{display:none}.view{padding:17px 15px}.content-grid.two-one,.content-grid.equal{grid-template-columns:1fr}.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:32;background:#fff;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(4,1fr);padding:7px calc(8px + env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));box-shadow:0 -10px 25px #102a4314}.bottom-item{border:0;background:transparent;color:var(--muted);padding:9px 4px;border-radius:10px;font-size:10px;font-weight:800}.bottom-item.active{background:#eaf8f6;color:var(--teal)}.section-intro{flex-direction:column}.insight-feed{grid-template-columns:1fr}}
 @media(max-width:560px){.top-title h1{font-size:17px}.top-actions{gap:5px}.top-actions .primary{font-size:0;width:42px;padding:8px}.top-actions .primary:after{content:"⇧";font-size:18px}.control.compact{min-width:90px;max-width:105px}.kpi-grid,.compact-grid,.ratio-grid,.export-grid{grid-template-columns:1fr}.score-card{padding:17px}.summary-card h2{font-size:20px}.chart-wrap{height:270px}.mini-stats{grid-template-columns:1fr}.report-kpis{grid-template-columns:repeat(2,1fr)}}
 @media print{.sidebar,.topbar,.bottom-nav,.section-intro,.export-grid{display:none!important}.main-area{margin:0}.view{display:none!important;padding:0}.view#view-reports{display:block!important}.panel{box-shadow:none;border:0}.report-preview{max-width:none}.app-shell{background:#fff}}
+
+.executive-filters{display:flex;gap:.7rem;flex-wrap:wrap;align-items:flex-end}
+.executive-filters label{display:grid;gap:.2rem;min-width:0}
+.executive-kpi{min-width:0;overflow-wrap:anywhere}
+.executive-kpi p,.executive-delta{margin:.45rem 0;font-size:.88rem}
+.executive-section{min-width:0;margin-block:.8rem;overflow-wrap:anywhere}
+.executive-section .table-wrap{overflow:auto;max-inline-size:100%}
+.executive-risk-list{padding-inline-start:1.4em}
+.executive-risk-list li{margin-block:.55rem}
+.executive-risk-list p{margin:.3rem 0}
+.executive-severity{border:1px solid currentColor;padding:.1em .4em;border-radius:.5em}
+@media(max-width:480px){.executive-filters{width:100%}.executive-filters label{flex:1 1 8em}}

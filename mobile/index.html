@@ -25,7 +25,7 @@
         <button class="nav-item" data-view="statements"><span>▤</span> القوائم المالية</button>
         <button class="nav-item" data-view="ratios"><span>%</span> النسب المالية</button>
         <button class="nav-item" data-view="comparisons"><span>⇄</span> المقارنات</button>
-        <button class="nav-item" data-view="insights"><span>✦</span> التحليل الذكي</button>
+        <button class="nav-item" data-view="insights"><span>✦</span> التحليل التنفيذي</button>
         <button class="nav-item" data-view="reports"><span>▣</span> التقارير والتصدير</button>
       </nav>
 
@@ -180,11 +180,14 @@
 
       <section class="view" id="view-insights">
         <div class="section-intro">
-          <div><span class="eyebrow">محرك التفسير</span><h2>التحليل الذكي والتوصيات</h2><p>يحوّل الأرقام إلى ملاحظات مفهومة، ويحدد السبب والأثر والإجراء المقترح.</p></div>
-          <select id="insightPeriod" class="control"></select>
+          <div><span class="eyebrow">محرك التفسير</span><h2>التحليل التنفيذي</h2><p>يقارن الأرقام القابلة للقياس ويعرض البنود التي ساهمت في تغير الإيرادات والمصروفات.</p></div>
+          <div class="executive-filters">
+            <label>الفترة الحالية <select id="insightPeriod" class="control"></select></label>
+            <label>فترة المقارنة <select id="executivePrevious" class="control"></select></label>
+            <label>العملة <select id="executiveCurrency" class="control"></select></label>
+          </div>
         </div>
-        <div id="insightSummaryCards" class="kpi-grid compact-grid"></div>
-        <div id="insightFeed" class="insight-feed empty-state">حمّل البيانات لعرض التحليل الذكي.</div>
+        <div id="insightFeed" class="insight-feed">حمّل البيانات لعرض التحليل التنفيذي.</div>
       </section>
 
       <section class="view" id="view-reports">
