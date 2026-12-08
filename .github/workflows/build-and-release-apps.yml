@@ -2,21 +2,35 @@ name: Build and Release Android and Windows Apps
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Publish a signed release from the selected version tag
+      android_version_code:
+        type: string
+        description: Required for a release; must increase with every APK update
   push:
     branches:
       - main
     paths:
       - 'mobile/**'
       - 'desktop/**'
+      - 'shared/**'
+      - 'test/**'
+      - '.github/scripts/**'
       - '.github/workflows/build-and-release-apps.yml'
   pull_request:
     paths:
       - 'mobile/**'
       - 'desktop/**'
+      - 'shared/**'
+      - 'test/**'
+      - '.github/scripts/**'
       - '.github/workflows/build-and-release-apps.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android:
@@ -43,9 +57,15 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action defaults to the retired Android SDK "tools" package.
+          packages: platform-tools
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Test analysis behavior
+        run: node --test ../test/*.test.js
 
       - name: Build web application
         run: npm run build
@@ -56,16 +76,51 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Build APK
+      - name: Check release tag and configure Android version
+        if: inputs.publish == true
+        env:
+          ANDROID_VERSION_CODE: ${{ inputs.android_version_code }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF" = "refs/tags/v$VERSION"
+          test "$(node -p "require('../desktop/package.json').version")" = "$VERSION"
+          python3 ../.github/scripts/set-android-version.py android/app/build.gradle package.json "$ANDROID_VERSION_CODE"
+
+      - name: Build debug APK for CI only
+        if: inputs.publish != true
         working-directory: mobile/android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Prepare Android files
+      - name: Prepare debug-only Android artifact
+        if: inputs.publish != true
         run: |
           VERSION=$(node -p "require('./package.json').version")
           mkdir -p release
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Financial-Analysis-Android-${VERSION}.apk"
-          sha256sum "release/Financial-Analysis-Android-${VERSION}.apk" > release/Android-SHA256SUMS.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/Financial-Analysis-Android-${VERSION}-debug.apk"
+
+      - name: Build unsigned release APK
+        if: inputs.publish == true
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Sign and verify release APK
+        if: inputs.publish == true
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_ANDROID_CERT_SHA256: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          sdkmanager 'build-tools;35.0.0'
+          mkdir -p release
+          bash ../.github/scripts/sign-android.sh \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "release/Financial-Analysis-Android-${VERSION}.apk" \
+            "$ANDROID_HOME/build-tools/35.0.0"
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
@@ -73,7 +128,6 @@ jobs:
           name: financial-analysis-android
           path: |
             mobile/release/Financial-Analysis-Android-*.apk
-            mobile/release/Android-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -110,28 +164,22 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist:win
 
-      - name: Create Windows checksums
-        shell: pwsh
-        run: |
-          $files = Get-ChildItem desktop/release/Financial-Analysis-*.exe
-          $lines = foreach ($file in $files) {
-            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($file.Name)"
-          }
-          $lines | Set-Content desktop/release/Windows-SHA256SUMS.txt
-
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: financial-analysis-windows
           path: |
             desktop/release/Financial-Analysis-*.exe
-            desktop/release/Windows-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
 
   publish-release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref_type == 'tag'
+    permissions:
+      contents: write
+    concurrency:
+      group: analis-release-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     needs:
       - build-android
@@ -157,26 +205,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          set -euo pipefail
           VERSION=$(node -p "require('./mobile/package.json').version")
           TAG="v${VERSION}"
-          cat > release-notes.md <<'NOTES'
-          أول إصدار موحد من تطبيق المحلل المالي الذكي.
-
-          الملفات المتاحة:
-          - APK لأجهزة Android.
-          - ملف تثبيت Windows بصيغة EXE.
-          - نسخة Windows Portable تعمل دون تثبيت.
-          - ملفات SHA-256 للتحقق من سلامة التنزيلات.
-
-          هذه نسخة تجريبية أولى للاختبار، وتحفظ البيانات محليًا داخل الجهاز.
-          NOTES
-
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            EXTRA_ARGS=()
-            if [[ "$TAG" == *-* ]]; then EXTRA_ARGS+=(--prerelease); fi
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "المحلل المالي الذكي ${TAG}" --notes-file release-notes.md "${EXTRA_ARGS[@]}"
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          test "$(node -p "require('./desktop/package.json').version")" = "$VERSION"
+          test "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 3
+          files=("Financial-Analysis-Android-${VERSION}.apk"
+                 "Financial-Analysis-Setup-${VERSION}-x64.exe"
+                 "Financial-Analysis-Portable-${VERSION}-x64.exe")
+          (cd release-assets && sha256sum "${files[@]}" > SHA256SUMS)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace published assets"
+            exit 1
           fi
-
-          while IFS= read -r file; do
-            gh release upload "$TAG" "$file" --clobber
-          done < <(find release-assets -type f -print)
+          EXTRA_ARGS=()
+          if [[ "$TAG" == *-* ]]; then EXTRA_ARGS+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --draft \
+            --title "المحلل المالي الذكي $TAG" \
+            --notes "Android APK, Windows x64 Setup and Portable, and SHA256SUMS." \
+            "release-assets/${files[0]}" "release-assets/${files[1]}" \
+            "release-assets/${files[2]}" release-assets/SHA256SUMS "${EXTRA_ARGS[@]}"
+          gh release edit "$TAG" --draft=false

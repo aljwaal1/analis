@@ -38,6 +38,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The action defaults to the retired Android SDK "tools" package.
+          packages: platform-tools
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
