@@ -1,6 +1,6 @@
 # Shared executive engine
 
-`mobile/src/executive-engine.js` is a pure browser-compatible ES module for normalized statement rows. It can be imported by the existing Vite application (which serves Android and Windows); the existing Pages application can import the same source directly from a module script. This change does not alter the installed application, the storage schema, UI, signing, releases, or workflows.
+`mobile/src/executive-engine.js` is a pure browser-compatible ES module for normalized statement rows. It can be imported by the existing Vite application (which serves Android and Windows); the existing Pages application can import the same source directly from a module script. The report shares this engine in the Android and Windows interface; existing storage, signing, and publication rules are unchanged.
 
 ## Use
 
@@ -18,3 +18,16 @@ comparePeriods(rows, '2026-11', '2026-10', { currency: 'SAR' })
 * Four rule-based risk signals are diagnostic screening heuristics, not credit ratings. Forecasting, full ratio history, composite health score, external exchange rates, native packaging and UI integration are deliberately outside this module.
 
 Run: `node --test test/executive-engine.test.js`.
+
+## Report data and diagnostic coverage
+
+`buildExecutiveReport(rows, currentPeriod, previousPeriod, { company, currency })` returns a deterministic, JSON-serializable model for print, PDF and dashboards. It includes the selected report scope, the three statement summaries, common-size percentages (income / revenue and balance / assets), previous common-size percentages, percentage-point changes, ratio units, horizontal comparisons and matched drivers, budget, dimensions, concentration, expenses, risk signals, and suggested follow-up actions. These are analysis summaries, not auditor-certified statements. Currency stays the original exact filter. The report does not invent a company name, timestamp, exchange rate, or prior period. The model is not a PDF file; a client must lay out and print it.
+
+`healthCoverage.available / healthCoverage.total` measures how many diagnostic rules have usable observations, not financial health. The four rules look for negative working capital, a net loss, negative operating cash and nonpositive equity on a reconciled statement. Each reports its raw signed observations in the documented order, plus a rule identifier and a status: `observed` (computable without a flag), `flagged` (computable and triggered), or `unavailable`. An observed rule is not a positive rating. Capital is unavailable with conflicting or unbalanced figures. Numeric `score` is always `null`: missing inputs or the absence of a validated sector-specific benchmark make a cross-industry score misleading. No ranking or weights are inferred.
+
+Equivalent reported aliases for a single measure are not added within a scope; conflicting aliases make that measure unavailable. The imported signs for net profit/loss, equity, debt and operating cash are preserved. Cash/profit and debt/equity ratios remain unavailable when the denominators are nonpositive.
+
+
+## Report preview and export
+
+The Reports tab accepts a company name and currency scope, uses the global period, and previews the same data used in the TXT and print views. It disables report export when the scope cannot be resolved. The report shows statements, ratios, horizontal/common-size analysis, budget, comparisons, and screening recommendations. The print stylesheet expands tables and avoids clipped scroll areas on A4. PDF relies on the host print support; OS-level printing must be verified separately on Android and Windows. No financial records are sent to a service.

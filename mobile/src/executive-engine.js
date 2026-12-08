@@ -72,27 +72,27 @@ function selected(rows) {
   return minimum.length === 1 ? groups.get(minimum[0]) : null;
 }
 
-function readRows(rows, field = 'value') {
+function readRows(rows, field = 'value', sameConcept = false) {
   const picked = selected(rows);
   if (!picked?.length) return null;
   const grouped = new Map();
   for (const row of picked) {
     const value = row[field];
     if (!finite(value) || (field === 'budget' && !provided(row))) return null;
-    const key = JSON.stringify([N(row), ...dimensions.map(k => N(row,k))]);
+    const key = JSON.stringify([sameConcept ? '' : N(row), ...dimensions.map(k => meaningful(row[k]) ? N(row,k) : '')]);
     if (grouped.has(key) && grouped.get(key) !== value) return null;
     grouped.set(key,value);
   }
   return total([...grouped.values()]);
 }
 
-const named = (rows, pattern) => readRows(rows.filter(row => matches(row,pattern)));
+const named = (rows, pattern) => readRows(rows.filter(row => matches(row,pattern)), 'value', true);
 const provided = r => finite(r.budget) && (r.budgetProvided === true || (r.budgetProvided !== false && r.budget !== 0));
 
 function incomeBucket(rows, key) {
   const totals = rows.filter(row => matches(row,names[key]));
   const details = rows.filter(row => kind(row) === key && !isSubtotal(row));
-  if (totals.length) return { value:readRows(totals), basis:'reported-total', detail:details, rows:totals };
+  if (totals.length) return { value:readRows(totals,'value',true), basis:'reported-total', detail:details, rows:totals };
   if (key === 'expense' && rows.some(row => matches(row,names.cogs) || matches(row,names.operatingExpense))) {
     // A known cost total can overlap detailed costs; do not infer total expenses.
     return {value:null,basis:'ambiguous-expense-subtotals',detail:details,rows:[]};
@@ -108,12 +108,12 @@ function cashBucket(rows, type) {
   };
   const picked = rows.filter(r => patterns[type].test(N(r,'cashflowType')+' '+N(r,'category')+' '+N(r)));
   const totals = picked.filter(r => /^(?:صافي|اجمالي|مجموع|net\b|total\b|cash flow from\b)/.test(N(r)));
-  return readRows(totals.length ? totals : picked);
+  return totals.length ? readRows(totals,'value',true) : readRows(picked);
 }
 
 function budgetBucket(bucket, expense = false) {
   const converted = x => expense && finite(x) ? Math.abs(x) : x;
-  const raw = readRows(bucket.rows,'budget');
+  const raw = readRows(bucket.rows,'budget',bucket.basis==='reported-total');
   const actual = converted(bucket.value), planned = converted(raw);
   const variance = sub(actual,planned);
   return { actual, planned, variance, variancePercent: div(variance,planned,100),
@@ -151,6 +151,27 @@ function concentration(revenueBucket) {
     largestShare:ok && customers.length ? div(customers[0].value,base,100):null };
 }
 
+function describeHealthCoverage(metrics = {}, warnings = []) {
+  const {currentAssets,currentLiabilities,profit,revenue,operatingCash,equity,liabilities,assets} = metrics;
+  const make = (id,rule,observations,eligible,flagged) => ({
+    id,rule,observations:observations.map(x => finite(x) ? x : null),
+    status:eligible ? flagged ? 'flagged' : 'observed' : 'unavailable'
+  });
+  const checks = [
+    make('liquidity','current-assets-below-current-liabilities',[currentAssets,currentLiabilities],
+      finite(currentAssets) && currentAssets >= 0 && finite(currentLiabilities) && currentLiabilities >= 0,currentAssets < currentLiabilities),
+    make('profitability','reported-or-derived-net-loss',[profit,revenue],
+      finite(profit) && finite(revenue) && revenue >= 0,profit < 0),
+    make('cashGeneration','negative-operating-cash',[operatingCash,profit],finite(operatingCash),operatingCash < 0),
+    make('capital','nonpositive-equity-in-reconciled-balance',[equity,liabilities,assets],
+      finite(equity) && finite(liabilities) && liabilities >= 0 && finite(assets) && assets > 0 && !warnings.includes('unbalanced'),
+      equity <= 0)
+  ];
+  const available = checks.filter(x => x.status !== 'unavailable').length;
+  return {method:'diagnostic-coverage-v1',score:null,available,total:checks.length,
+    reason:available === checks.length ? 'no-industry-benchmark' : 'incomplete-inputs',checks};
+}
+
 export function analyzePeriod(rows, period, {currency} = {}) {
   const basis = rows.filter(row => period && String(row.period) === String(period) && finite(row.value));
   const currencies = [...new Set(basis.map(currencyOf))];
@@ -158,7 +179,7 @@ export function analyzePeriod(rows, period, {currency} = {}) {
   const selectedRows = currency ? basis.filter(row => currencyOf(row) === selectedCurrency) : basis;
   if (!basis.length || !selectedRows.length || (!currency && currencies.length > 1)) {
     return {status: !currency && currencies.length > 1 ? 'mixed-currency' : 'no-data',currency:null,
-      currencies,warnings:[],metrics:{},ratios:{},budget:{},comparisons:{},concentration:{},pareto:[],risks:[]};
+      currencies,warnings:[],metrics:{},ratios:{},budget:{},comparisons:{},concentration:{},pareto:[],risks:[],healthCoverage:describeHealthCoverage()};
   }
   const income=selectedRows.filter(r=>r.statement==='income'),
     balance=selectedRows.filter(r=>r.statement==='balance'),
@@ -217,7 +238,7 @@ export function analyzePeriod(rows, period, {currency} = {}) {
     revenue:grouped(rev.detail,dimension), expenses:grouped(exp.detail,dimension,true)
   }]));
   return {status:'ok',currency:selectedCurrency,currencies,warnings,metrics,ratios,budget,comparisons,
-    concentration:concentrationData,pareto,risks, basis:{revenue:rev.basis,expenses:exp.basis,
+    concentration:concentrationData,pareto,risks,healthCoverage:describeHealthCoverage(metrics,warnings), basis:{revenue:rev.basis,expenses:exp.basis,
       profit:income.some(r=>matches(r,names.profit))?'reported':'identified-income-less-expenses'},
     detail:{revenue:grouped(rev.detail,'item'),expenses:grouped(exp.detail,'item',true)}};
 }
@@ -245,8 +266,7 @@ function drivers(current,previous) {
   }).sort((x,y)=>Math.abs(y.change)-Math.abs(x.change));
 }
 
-export function comparePeriods(rows,current,previous,options) {
-  const a=analyzePeriod(rows,current,options),b=analyzePeriod(rows,previous,options);
+function compareAnalyses(a,b,current,previous) {
   const x=periodRank(current),y=periodRank(previous);
   if (a.status!=='ok'||b.status!=='ok'||a.currency!==b.currency||!x||!y||
     x.frequency!==y.frequency||x.index<=y.index || x.index-y.index!==1) {
@@ -255,4 +275,55 @@ export function comparePeriods(rows,current,previous,options) {
   const metrics=Object.fromEntries(Object.keys(a.metrics).map(k=>[k,delta(a.metrics[k],b.metrics[k])]));
   return {comparable:true,currency:a.currency,metrics,revenueDrivers:drivers(a.detail.revenue,b.detail.revenue),
     expenseDrivers:drivers(a.detail.expenses,b.detail.expenses)};
+}
+
+
+export function comparePeriods(rows,current,previous,options) {
+  return compareAnalyses(analyzePeriod(rows,current,options),analyzePeriod(rows,previous,options),current,previous);
+}
+
+const REPORT_STATEMENTS = {
+  income:['revenue','expenses','grossProfit','operatingProfit','profit'],
+  balance:['assets','currentAssets','cash','inventory','receivables','liabilities','currentLiabilities','payables','debt','equity','workingCapital'],
+  cashflow:['operatingCash','investingCash','financingCash','netCashFlow','freeCashFlow']
+};
+const REPORT_RATIOS = {
+  currentRatio:'multiple',quickRatio:'multiple',cashRatio:'multiple',workingCapital:'currency',
+  grossMargin:'percent',operatingMargin:'percent',netMargin:'percent',ebitdaMargin:'percent',
+  debtRatio:'percent',debtToEquity:'multiple',equityMultiplier:'multiple',interestCoverage:'multiple',
+  netDebtToEbitda:'multiple',operatingCashToProfit:'multiple'
+};
+const RISK_ACTIONS = {
+  'current-ratio-below-one':'review-near-term-liabilities-and-collections',
+  'negative-operating-cash':'reconcile-profit-and-cash-flow',
+  'expense-budget-overrun':'review-expense-variance',
+  'customer-concentration':'review-customer-dependence'
+};
+
+// Stable, language-neutral report input for print/PDF and UI. Do not
+// serialize imported ledger rows or infer a comparison/report date.
+export function buildExecutiveReport(rows,period,previous = null,{company,currency} = {}) {
+  const a=analyzePeriod(rows,period,{currency}), b=analyzePeriod(rows,previous,{currency});
+  const comparison=compareAnalyses(a,b,period,previous);
+  const statements=Object.fromEntries(Object.entries(REPORT_STATEMENTS).map(([statement,ids]) => {
+    const denominatorId=statement==='income'?'revenue':statement==='balance'?'assets':null;
+    return [statement,ids.map(id => {
+      const value=a.metrics[id] ?? null;
+      const verticalPercent=denominatorId ? div(value,a.metrics[denominatorId],100) : null;
+      const previousVerticalPercent=denominatorId && comparison.comparable ? div(b.metrics[id],b.metrics[denominatorId],100) : null;
+      return {id,value,verticalPercent,previousVerticalPercent,
+        verticalChangePoints:sub(verticalPercent,previousVerticalPercent),comparison:comparison.metrics[id] ?? null};
+    })];
+  }));
+  const ratios=Object.entries(REPORT_RATIOS).map(([id,unit])=>({
+    id,unit,changeUnit:unit==='percent'?'percentage-points':unit,value:a.ratios[id] ?? null,
+    comparison:comparison.comparable ? delta(a.ratios[id],b.ratios[id]) : null
+  }));
+  const recommendations=a.risks.flatMap(({code:risk,severity}) =>
+    RISK_ACTIONS[risk] ? [{risk,severity,action:RISK_ACTIONS[risk]}] : []);
+  return {meta:{schemaVersion:1,company:String(company??'').trim(),period:period==null?null:String(period),
+    previous:previous==null?null:String(previous),currency:a.currency},
+    status:a.status,currencies:a.currencies,basis:a.basis ?? {}, warnings:a.warnings,
+    healthCoverage:a.healthCoverage,statements,ratios,comparison,budget:a.budget,
+    dimensions:a.comparisons,concentration:a.concentration,pareto:a.pareto,risks:a.risks,recommendations};
 }

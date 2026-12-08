@@ -53,11 +53,11 @@
         <div class="hero-grid">
           <article class="score-card">
             <div>
-              <span class="eyebrow">درجة الصحة المالية</span>
+              <span class="eyebrow">تغطية الفحوص المالية</span>
               <strong id="healthScore">—</strong>
               <p id="healthLabel">حمّل بيانات لبدء التحليل</p>
             </div>
-            <div class="score-ring" id="scoreRing"><span id="scoreRingValue">0</span></div>
+            <div class="score-ring" id="scoreRing"><span id="scoreRingValue">—</span></div>
           </article>
           <article class="summary-card">
             <span class="eyebrow">الملخص التنفيذي</span>
@@ -193,6 +193,10 @@
       <section class="view" id="view-reports">
         <div class="section-intro">
           <div><span class="eyebrow">المخرجات</span><h2>التقارير والتصدير</h2><p>أنشئ نسخة قابلة للمشاركة أو النسخ الاحتياطي من التحليل والبيانات.</p></div>
+        </div>
+        <div class="filter-row report-controls">
+          <label for="reportCompany">اسم المنشأة <input id="reportCompany" class="control" type="text" maxlength="160" autocomplete="organization" dir="auto"></label>
+          <label for="reportCurrency">العملة <select id="reportCurrency" class="control"></select></label>
         </div>
         <div class="export-grid">
           <button class="export-card" id="exportJsonBtn"><strong>JSON</strong><span>نسخة احتياطية كاملة</span></button>

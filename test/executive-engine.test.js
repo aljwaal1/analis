@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {analyzePeriod, comparePeriods} from '../mobile/src/executive-engine.js';
+import {analyzePeriod, comparePeriods, buildExecutiveReport} from '../mobile/src/executive-engine.js';
 
 const row=(statement,item,value,extra={})=>({period:'2026-11',statement,item,value,currency:'SAR',...extra});
 const facts=[
@@ -70,4 +70,87 @@ test('enforce comparable periods and same currency; only attribute demonstrably 
 test('conflicting balance fails reconciliation and absent income does not become zero-profit',()=>{
  const d=analyzePeriod([row('balance','Total assets',1000),row('balance','Total liabilities',100),row('balance','Equity',800)],'2026-11');
  assert.ok(d.warnings.includes('unbalanced')); assert.equal(d.metrics.profit,null);
+});
+
+test('financial coverage is not a health grade and never treats absent signals as healthy',()=>{
+ const analysis=analyzePeriod(facts,'2026-11');
+ const coverage=analysis.healthCoverage;
+ assert.equal(coverage.score,null);
+ assert.equal(coverage.method,'diagnostic-coverage-v1');
+ assert.equal(coverage.available,4);
+ assert.equal(coverage.total,4);
+ assert.deepEqual(coverage.checks.map(x=>x.status),['flagged','observed','flagged','observed']);
+ const missing=analyzePeriod([row('income','Net Profit',0)],'2026-11').healthCoverage;
+ assert.equal(missing.available,0);
+ assert.equal(missing.score,null);
+ assert.equal(missing.reason,'incomplete-inputs');
+ assert.equal(analyzePeriod([],'2026-11').healthCoverage.available,0);
+ const unbalanced=analyzePeriod(facts.map(r=>r.item==='Equity'?{...r,value:550}:r),'2026-11').healthCoverage;
+ assert.equal(unbalanced.checks.find(x=>x.id==='capital').status,'unavailable');
+});
+
+test('cash and equity diagnostics preserve negative signs and avoid profit denominator artifacts',()=>{
+ const loss=facts.map(r=>r.item==='Net Profit'?{...r,item:'Net Loss',value:-220}
+   :r.item==='Total liabilities'?{...r,value:1600}:r.item==='Equity'?{...r,value:-100}:r);
+ const d=analyzePeriod(loss,'2026-11');
+ assert.equal(d.metrics.profit,-220);
+ assert.equal(d.metrics.equity,-100);
+ assert.equal(d.metrics.debt,400);
+ assert.equal(d.ratios.debtToEquity,null);
+ assert.equal(d.ratios.operatingCashToProfit,null);
+ assert.deepEqual(d.healthCoverage.checks.slice(1).map(x=>[x.id,x.status,x.observations]),[
+  ['profitability','flagged',[-220,1000]],
+  ['cashGeneration','flagged',[-60,-220]],
+  ['capital','flagged',[-100,900+700,1500]],
+ ]);
+});
+
+test('report is deterministic and serializable; current/previous and vertical units are explicit',()=>{
+ const prior=facts.map(r=>({...r,period:'2026-10',value:r.item==='Net Profit'?200:r.value}));
+ const opts={company:' شركة الاختبار ',currency:'sar'};
+ const build=()=>buildExecutiveReport([...facts,...prior],'2026-11','2026-10',opts);
+ const report=build();
+ assert.deepEqual(report,build());
+ assert.deepEqual(report,JSON.parse(JSON.stringify(report)));
+ assert.deepEqual(report.meta,{schemaVersion:1,company:'شركة الاختبار',period:'2026-11',previous:'2026-10',currency:'SAR'});
+ assert.equal(report.comparison.comparable,true);
+ assert.equal(report.statements.income.find(x=>x.id==='profit').verticalPercent,22);
+ assert.equal(report.statements.balance.find(x=>x.id==='liabilities').verticalPercent,60);
+ const margin=report.ratios.find(x=>x.id==='netMargin');
+ assert.deepEqual(margin.comparison,{current:22,previous:20,change:2,percent:10,direction:'up'});
+ assert.equal(margin.changeUnit,'percentage-points');
+ assert.ok(report.recommendations.some(x=>x.risk==='negative-operating-cash'&&x.action==='reconcile-profit-and-cash-flow'));
+ assert.equal(report.budget.expenses.variance,80);
+ assert.equal(report.concentration.largestShare,60);
+ assert.equal(report.healthCoverage.score,null);
+});
+
+test('report neither invents period deltas, missing financial amounts, nor recommendations for no data',()=>{
+ const unavailable=buildExecutiveReport(facts,'2026-11','2026-09');
+ assert.equal(unavailable.comparison.comparable,false);
+ assert.equal(unavailable.statements.income[0].comparison,null);
+ const sparse=buildExecutiveReport([row('balance','Cash',0)],'2026-11');
+ assert.equal(sparse.statements.balance.find(x=>x.id==='cash').value,0);
+ assert.equal(sparse.statements.balance.find(x=>x.id==='cash').verticalPercent,null);
+ assert.equal(sparse.statements.cashflow[0].value,null);
+ assert.equal(sparse.healthCoverage.available,0);
+ const empty=buildExecutiveReport(facts,'2026-09');
+ assert.equal(empty.status,'no-data');
+ assert.deepEqual(empty.recommendations,[]);
+ const mixed=buildExecutiveReport([...facts,row('income','Total Revenue',300,{currency:'USD'})],'2026-11');
+ assert.equal(mixed.status,'mixed-currency');
+ assert.equal(mixed.healthCoverage.score,null);
+ assert.equal(mixed.statements.income[0].value,null);
+});
+
+test('equivalent reported totals in one scope are not added, and conflicting aliases are unavailable',()=>{
+ const expected=buildExecutiveReport([...facts,
+  row('income','Net Income',220),row('income','Total Sales',1000),
+  row('balance','اجمالي الأصول',1500),row('cashflow','Net cash flow from operating activities',-60)],'2026-11');
+ for(const [section,id,value] of [['income','profit',220],['income','revenue',1000],['balance','assets',1500],['cashflow','operatingCash',-60]]) {
+  assert.equal(expected.statements[section].find(x=>x.id===id).value,value);
+ }
+ const conflict=analyzePeriod([...facts,row('income','Net Income',30)],'2026-11');
+ assert.equal(conflict.metrics.profit,null);
+ assert.equal(conflict.healthCoverage.checks.find(x=>x.id==='profitability').status,'unavailable');
 });

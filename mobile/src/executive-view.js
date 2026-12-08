@@ -103,3 +103,49 @@ export function importedAmount(value) {
  const n=Number(x);
  return Number.isFinite(n)?n:null;
 }
+
+const additionalMetrics = {
+ assets:'إجمالي الأصول', currentAssets:'الأصول المتداولة', liabilities:'إجمالي الالتزامات',
+ currentLiabilities:'الالتزامات المتداولة', inventory:'المخزون', receivables:'الذمم المدينة',
+ payables:'الذمم الدائنة', equity:'حقوق الملكية', netCashFlow:'صافي التدفق النقدي'
+};
+const diagnosticNames = {
+ liquidity:'تغطية الالتزامات المتداولة', profitability:'نتيجة الفترة', cashGeneration:'التدفق النقدي التشغيلي', capital:'حقوق الملكية في مركز مالي متوازن'
+};
+const statusNames = {unavailable:'بيانات غير كافية', observed:'لم يُرصد تنبيه وفق القاعدة', flagged:'يتطلب المراجعة'};
+
+export function reportMarkup(report) {
+ const {meta, status, basis, warnings:list, statements, healthCoverage, comparison, ratios, dimensions}=report;
+ if(status==='mixed-currency') return '<p class="empty-state">تتضمن الفترة عملات متعددة. اختر عملة واحدة لإعداد التقرير.</p>';
+ if(status!=='ok') return '<p class="empty-state">لا توجد بيانات كافية لإعداد التقرير.</p>';
+ const currency=meta.currency;
+ const heading=(h,body)=>`<section class="report-section"><h3>${h}</h3>${body}</section>`;
+ const label=id=>titles[id]?.[0]||additionalMetrics[id]||esc(id);
+ const headingBlock=`<header class="report-cover"><p class="eyebrow">التقرير التنفيذي</p><h3><bdi>${esc(meta.company||'اسم المنشأة غير محدد')}</bdi></h3><p>الفترة: <bdi>${esc(meta.period)}</bdi> · العملة: <bdi>${esc(currency||'غير محددة')}</bdi></p><p>${comparison.comparable?'الفترة المقارنة: <bdi>'+esc(meta.previous)+'</bdi>':'المقارنة غير متاحة. يلزم وجود فترتين متتاليتين من النوع نفسه وبالعملة نفسها.'}</p></header>`;
+ const deltaRows=Object.entries(comparison.metrics).filter(([id,value])=>id!=='profitMargin'&&Number.isFinite(value.change)).map(([id,d])=>[label(id),out(d.previous,currency),out(d.current,currency),signed(d.change,currency),signed(d.percent,'٪')]);
+ const drivers=(d)=>table(['البند','السابق','الحالي','التغير'],d.slice(0,8).map(x=>[esc(x.label),out(x.previous,currency),out(x.current,currency),signed(x.change,currency)]));
+ const statement=(entries)=>table(['البند','القيمة'],entries.map(x=>[label(x.id),out(x.value,currency)]));
+ const vertical=(entries)=>table(['البند','السابق','الحالي','التغير (نقطة مئوية)'],entries.map(x=>[label(x.id),out(x.previousVerticalPercent,'٪'),out(x.verticalPercent,'٪'),signed(x.verticalChangePoints)]));
+ const unit=u=>u==='percent'?'٪':u==='multiple'?'×':currency;
+ const byDimension=key=>['revenue','expenses'].map(k=>`<h4>${label(k)}</h4>`+table(['المجموعة','القيمة'],dimensions[key][k].slice(0,8).map(x=>[esc(x.label),out(x.value,currency)]))).join('');
+ return headingBlock
+ +heading('الملخص التنفيذي ومؤشرات الأداء',
+    '<p>«—» لا تعني صفرًا؛ تعني أن البيانات أو أساس القياس غير متاح.</p>'+
+    (basis.profit==='reported'?'':'<p>نتيجة الفترة تقديرية عند غياب صافي الربح المُبلّغ، ولا تفترض اكتمال البنود الضريبية أو غير التشغيلية.</p>')+
+    '<div class="report-kpis">'+[...statements.income.slice(0,2),statements.income.at(-1),statements.cashflow[0]].map(x=>`<div class="report-kpi"><strong>${out(x.value,currency)}</strong><span>${label(x.id)}</span></div>`).join('')+'</div>')
+ +heading('تغطية التشخيص',`<p>توافرت بيانات ${number.format(healthCoverage.available)} من ${number.format(healthCoverage.total)} فحوص. هذه تغطية للبيانات، وليست درجة للصحة المالية.</p>`+
+    table(['الفحص','النتيجة'],healthCoverage.checks.map(x=>[diagnosticNames[x.id],statusNames[x.status]])))
+ +heading('قائمة الدخل',statement(statements.income))
+ +heading('المركز المالي',statement(statements.balance))
+ +heading('التدفقات النقدية',statement(statements.cashflow))
+ +heading('النسب المالية',table(['النسبة','المعادلة','السابق','الحالي'],ratios.map(x=>[ratioTitles[x.id]?.[0]||label(x.id),ratioTitles[x.id]?.[2]||'الأصول المتداولة ناقص الالتزامات المتداولة',out(x.comparison?.previous,unit(x.unit)),out(x.value,unit(x.unit))])))
+ +heading('التحليل الأفقي',table(['البند','السابق','الحالي','التغير','التغير ٪'],deltaRows)+
+    '<h4>محركات تغير الإيرادات</h4>'+drivers(comparison.revenueDrivers)+'<h4>محركات تغير المصروفات</h4>'+drivers(comparison.expenseDrivers))
+ +heading('التحليل الرأسي','<h4>قائمة الدخل · من الإيرادات</h4>'+vertical(statements.income)+'<h4>المركز المالي · من الأصول</h4>'+vertical(statements.balance))
+ +heading('الموازنة مقابل الفعلي',budgetView({budget:report.budget,currency}))
+ +heading('مقارنة الفروع',byDimension('branch'))
+ +heading('مقارنة مراكز التكلفة',byDimension('costCenter'))
+ +heading('تركيز الإيرادات',`<p>حصة أكبر عميل: ${out(report.concentration.largestShare,'٪')} · حصة أكبر خمسة: ${out(report.concentration.topFiveShare,'٪')}</p>`)
+ +heading('المخاطر والتوصيات',riskMarkup(report))
+ +(list.length?heading('حدود البيانات','<ul>'+list.map(w=>`<li>${warnings[w]||esc(w)}</li>`).join('')+'</ul>'):'');
+}

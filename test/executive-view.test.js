@@ -26,3 +26,25 @@ test('comparative markup renders matched drivers without executable imported tex
  assert.match(html,/↑ ارتفاع/);
  assert.match(html,/scope="col"/);
 });
+
+test('report escapes data, shows unaudited coverage, and includes statements and variances',async()=>{
+ const {reportMarkup}=await import('../mobile/src/executive-view.js');
+ const {buildExecutiveReport}=await import('../mobile/src/executive-engine.js');
+ const rows=[{...revenue,period:'2024',value:100,budget:90},{...revenue,period:'2025',value:120,budget:110}];
+ const report=buildExecutiveReport(rows,'2025','2024',{currency:'SAR',company:'شركة <img src=x>'});
+ const html=reportMarkup(report);
+ for(const title of ['قائمة الدخل','المركز المالي','التدفقات النقدية','التحليل الأفقي','التحليل الرأسي','الموازنة','تغطية التشخيص']) assert.match(html,new RegExp(title));
+ assert.match(html,/شركة &lt;img src=x&gt;/);
+ assert.doesNotMatch(html,/<img|درجة الصحة/);
+ assert.match(html,/خدمة &lt;script&gt;/);
+ assert.match(html,/لا تعني صفرًا/);
+});
+
+test('report refuses to combine mixed currencies and gives no fictitious figures',async()=>{
+ const {reportMarkup}=await import('../mobile/src/executive-view.js');
+ const {buildExecutiveReport}=await import('../mobile/src/executive-engine.js');
+ const rows=[{...revenue,period:'2025',value:120},{...revenue,currency:'USD',period:'2025',value:500}];
+ const html=reportMarkup(buildExecutiveReport(rows,'2025'));
+ assert.match(html,/عملات متعددة/);
+ assert.doesNotMatch(html,/<table/);
+});

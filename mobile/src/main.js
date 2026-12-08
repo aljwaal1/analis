@@ -1,8 +1,8 @@
 import './style.css';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
-import { analyzePeriod } from './executive-engine.js';
-import { executiveModel, executiveCards, riskMarkup, executiveMarkup, importedAmount, budgetView } from './executive-view.js';
+import { analyzePeriod, buildExecutiveReport } from './executive-engine.js';
+import { executiveModel, executiveCards, riskMarkup, executiveMarkup, importedAmount, budgetView, reportMarkup } from './executive-view.js';
 
 
 const FIELD_ALIASES = {
@@ -197,35 +197,6 @@ function qualityCheck() {
   return {score,issues,missing,duplicates,invalid,unclassified,rows:rows.length,periods:periods().length};
 }
 
-function generateInsights(period) {
-  const m = metrics(period); const prevP = previousPeriod(period); const prev = metrics(prevP); const insights = [];
-  const revGrowth = changePct(m.revenue,prev.revenue), expGrowth = changePct(m.expenses,prev.expenses), profitGrowth = changePct(m.profit,prev.profit), margin = safeDiv(m.profit,m.revenue)*100;
-  if (prevP && Number.isFinite(revGrowth)) insights.push({severity:revGrowth>=0?'low':'high',title:`الإيرادات ${revGrowth>=0?'نمت':'انخفضت'} ${pct(Math.abs(revGrowth))}`,text:`انتقلت الإيرادات من ${money(prev.revenue)} في ${prevP} إلى ${money(m.revenue)} في ${period}.`,action:revGrowth>=0?'حافظ على مصادر النمو وراجع مدى استدامتها.':'حلل العملاء والفروع التي ساهمت في الانخفاض.'});
-  if (prevP && Number.isFinite(expGrowth) && Number.isFinite(revGrowth) && expGrowth > revGrowth + 5) insights.push({severity:'high',title:'المصروفات تنمو أسرع من الإيرادات',text:`نمت المصروفات ${pct(expGrowth)} مقابل نمو الإيرادات ${pct(revGrowth)}، ما يضغط على هامش الربح.`,action:'راجع البنود الأعلى نموًا وحدد سقوف إنفاق وملاك إجراءات.'});
-  if (Number.isFinite(margin)) insights.push({severity:margin<5?'high':margin<15?'medium':'low',title:`هامش صافي الربح ${pct(margin)}`,text:`تحقق المنشأة ${money(m.profit)} ربحًا من إيرادات قدرها ${money(m.revenue)}.`,action:margin<15?'ركز على التسعير وكفاءة المصروفات وتحسين المزيج البيعي.':'الهامش جيد؛ راقب استدامة النمو وجودة التدفق النقدي.'});
-  if (m.budgetExpenses) {
-    const use = safeDiv(m.expenses,m.budgetExpenses)*100;
-    insights.push({severity:use>110?'high':use>100?'medium':'low',title:`استهلاك موازنة المصروفات ${pct(use)}`,text:`المصروف الفعلي ${money(m.expenses)} مقابل موازنة ${money(m.budgetExpenses)}.`,action:use>100?'جمّد المصروفات غير الضرورية وفسّر الانحرافات الأكبر.':'الإنفاق ضمن الموازنة؛ راقب البنود القريبة من الحد.'});
-  }
-  if (m.currentLiabilities) {
-    const current = safeDiv(m.currentAssets,m.currentLiabilities);
-    insights.push({severity:current<1?'high':current<1.5?'medium':'low',title:`نسبة التداول ${ratioFmt(current)} مرة`,text:`الأصول المتداولة ${money(m.currentAssets)} مقابل خصوم متداولة ${money(m.currentLiabilities)}.`,action:current<1.5?'حسّن التحصيل وجدولة المدفوعات وراجع الاحتياج للسيولة.':'السيولة القصيرة مقبولة؛ استمر بمتابعة دورة النقد.'});
-  }
-  if (m.totalAssets) {
-    const debt = safeDiv(m.totalLiabilities,m.totalAssets)*100;
-    insights.push({severity:debt>65?'high':debt>45?'medium':'low',title:`نسبة المديونية ${pct(debt)}`,text:`الخصوم تمثل ${pct(debt)} من إجمالي الأصول.`,action:debt>45?'وازن بين التمويل والقدرة على السداد وتكلفة الدين.':'هيكل التمويل متوازن نسبيًا.'});
-  }
-  const customers = aggregate(rowsFor(period).filter(isRevenue),'customer','value').filter(x=>x.label && x.label!=='غير محدد');
-  if (customers.length && m.revenue) {
-    const top = customers[0], concentration = top.value/m.revenue*100;
-    if (concentration >= 35) insights.push({severity:concentration>=60?'high':'medium',title:`تركيز الإيرادات لدى ${top.label}`,text:`يسهم العميل بنسبة ${pct(concentration)} من إيرادات الفترة.`,action:'وسّع قاعدة العملاء وضع خطة لتقليل مخاطر الاعتماد.'});
-  }
-  const expenses = aggregate(rowsFor(period).filter(isExpense),'item','absValue');
-  if (expenses[0] && m.expenses) insights.push({severity:'medium',title:`أكبر مصروف: ${expenses[0].label}`,text:`بلغ ${money(expenses[0].value)} ويمثل ${pct(expenses[0].value/m.expenses*100)} من إجمالي المصروفات.`,action:'قارن البند بالموازنة والفترة السابقة وحدد محركات التكلفة.'});
-  if (prevP && Number.isFinite(profitGrowth) && profitGrowth < 0) insights.push({severity:'high',title:`الربح تراجع ${pct(Math.abs(profitGrowth))}`,text:`انخفض الربح من ${money(prev.profit)} إلى ${money(m.profit)}.`,action:'استخدم تحليل المساهمة لتحديد أثر الإيرادات والمصروفات على التراجع.'});
-  return insights;
-}
-
 function aggregate(rows, field, mode='value') {
   const map = new Map();
   rows.forEach(r => {
@@ -236,13 +207,7 @@ function aggregate(rows, field, mode='value') {
   return [...map.entries()].map(([label,value])=>({label,value})).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value));
 }
 
-function healthScore(period) {
-  if (!state.rows.length) return 0;
-  const ratios = allRatios(period).filter(r=>r.rating!=='na');
-  const ratioScore = ratios.length ? sum(ratios.map(r=>r.rating==='good'?100:r.rating==='warn'?60:25))/ratios.length : 50;
-  const quality = state.quality?.score ?? qualityCheck().score;
-  return Math.round(ratioScore*.65 + quality*.35);
-}
+
 
 function normalizeRows(rawRows) {
   if (!rawRows.length) return [];
@@ -321,10 +286,12 @@ function renderDashboard() {
   const period=state.period, rows=executiveRows();
   const {now,comparison}=executiveModel(rows,period,previousPeriod(period));
   const ok=now.status==='ok';
-  $('healthScore').textContent='—';
-  $('scoreRingValue').textContent='—';
-  $('scoreRing').style.background='';
-  $('healthLabel').textContent='لا تتوفر درجة مالية مُعايرة؛ راجع مؤشرات الخطر أدناه.';
+  const coverage=now.healthCoverage;
+  $('healthScore').textContent=ok?`${number(coverage.available)} / ${number(coverage.total)}`:'—';
+  const percent=ok ? Math.round(coverage.available/coverage.total*100) : 0;
+  $('scoreRingValue').textContent=ok?number(percent)+'٪':'—';
+  $('scoreRing').style.background=`conic-gradient(var(--teal-2) ${percent*3.6}deg,#ffffff24 0deg)`;
+  $('healthLabel').textContent='نسبة الفحوص التي تتوفر لها بيانات، وليست درجة للصحة المالية.';
   $('kpiGrid').innerHTML = ok ? executiveCards(now,comparison) : '<div class="empty-state">لا توجد مؤشرات موحّدة لهذه الفترة. عند تعدد العملات اختر عملة في التحليل التنفيذي.</div>';
   $('executiveHeadline').textContent='التحليل التنفيذي';
   $('executiveSummary').textContent=ok?'تعكس المؤشرات البنود المتاحة فقط. «—» تعني أن القيمة غير متاحة، لا أنها صفر.':'استورد ملف Excel أو CSV، أو استخدم البيانات التجريبية.';
@@ -343,15 +310,6 @@ function renderDashboard() {
   else target.textContent='لا توجد موازنة موحّدة لهذه الفترة.';
 }
 
-function buildExecutiveSummary(period) {
-  const m=metrics(period),prev=metrics(previousPeriod(period)),rg=changePct(m.revenue,prev.revenue),eg=changePct(m.expenses,prev.expenses),margin=safeDiv(m.profit,m.revenue)*100;
-  const parts=[];
-  if (Number.isFinite(rg)) parts.push(`${rg>=0?'ارتفعت':'انخفضت'} الإيرادات بنسبة ${pct(Math.abs(rg))}`);
-  if (Number.isFinite(eg)) parts.push(`${eg>=0?'وارتفعت':'وانخفضت'} المصروفات بنسبة ${pct(Math.abs(eg))}`);
-  parts.push(`وسجل صافي الربح ${money(m.profit)} بهامش ${pct(margin)}`);
-  if (m.budgetExpenses) parts.push(`مع استهلاك ${pct(safeDiv(m.expenses,m.budgetExpenses)*100)} من موازنة المصروفات`);
-  return parts.join('، ') + '.';
-}
 function renderImport() {
   const q=state.quality||qualityCheck();
   $('importStats').innerHTML=[['السجلات',number(state.rows.length)],['الفترات',number(periods().length)],['جودة البيانات',`${q.score}%`]].map(([l,v])=>`<div class="mini-stat"><strong>${v}</strong><span>${l}</span></div>`).join('');
@@ -436,11 +394,23 @@ function renderInsights() {
   $('insightFeed').innerHTML=executiveMarkup(executiveModel(rows,period,previous.value||previousPeriod(period),currency.value));
 }
 
+function currentReport() {
+  const p=state.period;
+  return buildExecutiveReport(executiveRows(),p,previousPeriod(p),{
+    company:$('reportCompany').value,currency:$('reportCurrency').value
+  });
+}
+
 function renderReport() {
+  const currency=$('reportCurrency'), retained=currency.value;
+  const available=analyzePeriod(executiveRows(),state.period).currencies;
+  currency.replaceChildren(new Option('اختيار تلقائي',''),...available.filter(Boolean).map(c=>new Option(c,c)));
+  if (available.includes(retained)) currency.value=retained;
+  const report=currentReport();
   $('reportDate').textContent=new Intl.DateTimeFormat('ar',{dateStyle:'long',timeStyle:'short'}).format(new Date());
-  if(!state.rows.length){$('reportContent').className='empty-state';$('reportContent').innerHTML='لا توجد بيانات لإعداد التقرير.';return;}
-  const p=state.period,m=metrics(p),ins=generateInsights(p),rat=allRatios(p).filter(r=>r.rating!=='na').slice(0,8);
-  $('reportContent').className=''; $('reportContent').innerHTML=`<section class="report-section"><h3>الملخص التنفيذي</h3><p>${escapeHtml(buildExecutiveSummary(p))}</p><div class="report-kpis">${[['الإيرادات',money(m.revenue)],['المصروفات',money(m.expenses)],['صافي الربح',money(m.profit)],['درجة الصحة',healthScore(p)+'%']].map(x=>`<div class="report-kpi"><strong>${x[1]}</strong><span>${x[0]}</span></div>`).join('')}</div></section><section class="report-section"><h3>أهم الملاحظات</h3><ol>${ins.slice(0,6).map(i=>`<li><b>${escapeHtml(i.title)}:</b> ${escapeHtml(i.text)}</li>`).join('')}</ol></section><section class="report-section"><h3>النسب الرئيسية</h3><div class="table-wrap"><table><thead><tr><th>النسبة</th><th>النتيجة</th><th>التقييم</th></tr></thead><tbody>${rat.map(r=>`<tr><td>${r.name}</td><td>${ratioDisplay(r)}</td><td>${r.rating==='good'?'جيد':r.rating==='warn'?'متابعة':'خطر'}</td></tr>`).join('')}</tbody></table></div></section>`;
+  $('reportContent').className='';
+  $('reportContent').innerHTML=reportMarkup(report);
+  $('printReportBtn').disabled=$('exportSummaryBtn').disabled=report.status!=='ok';
 }
 
 async function importFiles(files) {
@@ -470,7 +440,16 @@ function exportCsv() {
   const ws=XLSX.utils.json_to_sheet(data),csv='\ufeff'+XLSX.utils.sheet_to_csv(ws);download(`financial-data-${Date.now()}.csv`,csv,'text/csv;charset=utf-8');
 }
 function exportJson(){download(`financial-backup-${Date.now()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),...state,charts:undefined,quality:state.quality},null,2),'application/json');}
-function exportSummary(){const p=state.period,lines=[`تقرير التحليل المالي - ${p}`,buildExecutiveSummary(p),'',...generateInsights(p).map((i,idx)=>`${idx+1}. ${i.title}\n${i.text}\nالإجراء: ${i.action}`)];download(`financial-summary-${p}.txt`,lines.join('\n\n'));}
+function exportSummary(){
+  const report=currentReport();
+  if(report.status!=='ok')return;
+  const summary=document.createElement('div');
+  summary.innerHTML=reportMarkup(report);
+  // Export a text snapshot of the same executive report; preserve cell order.
+  const lines=[...summary.querySelectorAll('h3,h4,p,li,tr')].map(el=>
+    el.tagName==='TR'?[...el.cells].map(td=>td.textContent).join(' | '):el.textContent);
+  download(`financial-summary-${state.period}.txt`,lines.join('\n'));
+}
 function downloadTemplate(){const csv='\ufeffالفترة,القائمة المالية,الفئة,البند,القيمة,الفرع,مركز التكلفة,العميل,نوع التدفق النقدي,الموازنة,العملة\n2026,قائمة الدخل,الإيرادات,إيرادات الخدمات,0,الرئيسي,الإدارة,عميل أ,تشغيلي,0,SAR';download('financial-analysis-template.csv',csv,'text/csv;charset=utf-8');}
 
 function switchView(view) {
@@ -506,6 +485,8 @@ function bindEvents() {
   $('ratioPeriod').addEventListener('change',renderRatios);$('ratioGroup').addEventListener('change',renderRatios);
   $('compareDimension').addEventListener('change',renderComparisons);$('compareMetric').addEventListener('change',renderComparisons);
   ['insightPeriod','executivePrevious','executiveCurrency'].forEach(id=>$(id).addEventListener('change',renderInsights));$('runQualityBtn').addEventListener('click',()=>{state.quality=qualityCheck();renderQuality();showToast('اكتمل فحص جودة البيانات');});
+  $('reportCompany').addEventListener('input',renderReport);
+  $('reportCurrency').addEventListener('change',renderReport);
   $('exportJsonBtn').addEventListener('click',exportJson);$('exportCsvBtn').addEventListener('click',exportCsv);$('exportSummaryBtn').addEventListener('click',exportSummary);$('printReportBtn').addEventListener('click',()=>window.print());$('downloadTemplateBtn').addEventListener('click',downloadTemplate);
 }
 

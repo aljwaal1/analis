@@ -21,3 +21,24 @@
 .executive-risk-list p{margin:.3rem 0}
 .executive-severity{border:1px solid currentColor;padding:.1em .4em;border-radius:.5em}
 @media(max-width:480px){.executive-filters{width:100%}.executive-filters label{flex:1 1 8em}}
+
+.report-controls{margin-block:0 14px;gap:12px;align-items:end}
+.report-controls label{display:grid;gap:4px;max-width:100%}
+.report-controls :is(input,select){max-width:100%;min-width:0}
+.report-cover{padding:18px;margin-block:16px;border:1px solid var(--border);border-radius:14px;background:#f1f8fb;overflow-wrap:anywhere}
+.report-cover h3{font-size:24px}.report-cover p{margin:6px 0}
+.report-section table{min-width:440px}.export-card:disabled{opacity:.58;cursor:not-allowed}
+@media (max-width:550px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@page{size:A4;margin:14mm}
+@media print{
+ .report-controls,.overlay,.toast{display:none!important}
+ html,body,.app-shell,.report-preview{background:#fff}
+ .report-brand,.report-cover,.report-section h3,.report-section h4{break-after:avoid-page}
+ .report-cover{break-inside:avoid-page}
+ .report-section .table-wrap{overflow:visible;max-height:none;border-radius:0}
+ .report-section table{min-width:0;table-layout:auto}
+ .report-section thead{display:table-header-group}
+ .report-section :is(th,td){position:static;white-space:normal;overflow-wrap:anywhere;font-size:9pt;padding:4px 5px}
+ .report-section tr{break-inside:avoid}
+ .report-preview{padding:0}
+}
