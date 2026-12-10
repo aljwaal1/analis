@@ -428,7 +428,12 @@ async function importFiles(files) {
     for (let i=0;i<files.length;i++) {
       const f=files[i],buf=await f.arrayBuffer(); names.push(f.name);
       $('progressBar').style.width=`${20+Math.round((i/files.length)*55)}%`; $('progressText').textContent=`تحليل ${f.name}…`;
-      const wb=XLSX.read(buf,{type:'array',cellDates:true,raw:/\.csv$/i.test(f.name)});
+      const csv=/\.csv$/i.test(f.name);
+      const bytes=new Uint8Array(buf);
+      const encoding=bytes[0]===0xff && bytes[1]===0xfe ? 'utf-16le'
+        : bytes[0]===0xfe && bytes[1]===0xff ? 'utf-16be' : 'utf-8';
+      const source=csv?new TextDecoder(encoding,{fatal:true}).decode(bytes):buf;
+      const wb=XLSX.read(source,csv?{type:'string',raw:true}:{type:'array',cellDates:true});
       wb.SheetNames.forEach(name=>{const raw=XLSX.utils.sheet_to_json(wb.Sheets[name],{defval:'',raw:true}); imported.push(...normalizeRows(raw));});
     }
     state.rows=[...state.rows,...imported]; state.sourceFiles=[...state.sourceFiles,...names]; state.lastImportAt=new Date().toISOString();
