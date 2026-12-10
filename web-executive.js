@@ -1,5 +1,6 @@
+import { comparisonNotice } from './mobile/src/executive-view.js';
 import { arabicNumberFormat } from './mobile/src/display-format.js';
-import { analyzePeriod, comparePeriods, normalizeLabel } from './mobile/src/executive-engine.js';
+import { analyzePeriod, comparePeriods, normalizeLabel, previousComparablePeriod } from './mobile/src/executive-engine.js';
 
 function canonicalStatement(input) {
  const s=normalizeLabel(input);
@@ -10,8 +11,8 @@ function canonicalStatement(input) {
 }
 
 export function overview(rows, period) {
- const inputs=rows.filter(row=>row.valueProvided!==false).map(row=>({...row,statement:canonicalStatement(row.statement),cashflowType:row.cashflow}));
- const previous=[...new Set(inputs.map(row=>String(row.period)))].filter(label=>label&&label<period).sort().at(-1);
+ const inputs=rows.map(row=>({...row,statement:canonicalStatement(row.statement),cashflowType:row.cashflow}));
+ const previous=previousComparablePeriod(inputs,period);
  return {now:analyzePeriod(inputs,period),previous,delta:previous?comparePeriods(inputs,period,previous):null};
 }
 
@@ -37,7 +38,7 @@ export function render(rows,period,root) {
   root.replaceChildren(el('p',now.status==='mixed-currency'?'الفترة تتضمن عملات متعددة. لا يجمع المحرك العملات المختلفة.':'لا توجد بيانات لهذه الفترة.'));
   return;
  }
- const note=el('p',delta?.comparable?'المقارنة مع '+previous+'. الرمز «—» يعني أن القيمة غير متاحة.':'المقارنة غير متاحة دون فترتين متتاليتين من النوع نفسه والعملة نفسها. الرمز «—» لا يعني صفرًا.');
+ const note=el('p',(delta?.comparable?'المقارنة مع '+previous+'. ':'')+comparisonNotice(delta)+' الرمز «—» لا يعني صفرًا.');
  const cards=el('div');cards.className='cards';
  for(const [key,[label,detail]] of Object.entries(choices)){
   const card=el('article');card.className='card';

@@ -73,3 +73,20 @@ test('generated executive and printable report amounts use Western digits withou
  assert.match(report,/المؤسسة ١/);
  assert.doesNotMatch(report.replace('المؤسسة ١','المؤسسة'),/[٠-٩۰-۹]/);
 });
+
+test('report and executive figures explain suppressed trends and unconfirmed currency in Arabic',async()=>{
+ const {reportMarkup}=await import('../mobile/src/executive-view.js');
+ const {buildExecutiveReport}=await import('../mobile/src/executive-engine.js');
+ const rows=[
+  {...revenue,period:'2024',value:900},
+  {...revenue,item:'إجمالي الإيرادات',period:'2025',value:1200},
+  {...revenue,item:'إجمالي المصروفات',period:'2025',value:0,valueProvided:false},
+ ];
+ const report=reportMarkup(buildExecutiveReport(rows,'2025','2024'));
+ assert.match(report,/اختلاف أساس القياس/);
+ assert.match(report,/مبالغ ناقصة/);
+ assert.match(report,/1,200/);
+ assert.doesNotMatch(report,/[٠-٩۰-۹]/);
+ const view=executiveMarkup(executiveModel(rows.map(r=>({...r,currencyProvided:false})),'2025','2024'));
+ assert.match(view,/لم تُحدد العملة/);
+});

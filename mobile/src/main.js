@@ -2,7 +2,7 @@ import { arabicDisplayLocale, arabicNumberFormat, reportDateFormat } from './dis
 import './style.css';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
-import { analyzePeriod, buildExecutiveReport } from './executive-engine.js';
+import { analyzePeriod, buildExecutiveReport, previousComparablePeriod } from './executive-engine.js';
 import { executiveModel, executiveCards, riskMarkup, executiveMarkup, importedAmount, budgetView, reportMarkup } from './executive-view.js';
 
 
@@ -72,11 +72,10 @@ function money(v, compact = false) {
 }
 function number(v) { return arabicNumberFormat({maximumFractionDigits:0}).format(n(v)); }
 function normalizePeriod(v) {
-  if (v instanceof Date && !Number.isNaN(v.getTime())) return String(v.getFullYear());
-  if (typeof v === 'number' && v > 30000 && v < 70000) {
-    const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2,'0')}` : String(v);
-  }
-  return clean(v);
+  // A real spreadsheet date is a day, not evidence that the amount covers
+  // a month or year. Keep it separate from aggregate period labels.
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0,10);
+  return clean(v).replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16));
 }
 function normalizeStatement(v, category = '') {
   const t = keyText(`${v} ${category}`);
@@ -280,12 +279,12 @@ function kpiCard(label,value,delta,foot='',tone='') {
 }
 
 function executiveRows() {
-  return state.rows.filter(r=>r.valueProvided!==false).map(r=>r.currencyProvided===false?{...r,currency:''}:r);
+  return state.rows;
 }
 
 function renderDashboard() {
   const period=state.period, rows=executiveRows();
-  const {now,comparison}=executiveModel(rows,period,previousPeriod(period));
+  const {now,comparison}=executiveModel(rows,period,previousComparablePeriod(rows,period));
   const ok=now.status==='ok';
   const coverage=now.healthCoverage;
   $('healthScore').textContent=ok?`${number(coverage.available)} / ${number(coverage.total)}`:'—';
@@ -399,12 +398,12 @@ function renderInsights() {
   };
   setOptions(previous,'السابق تلقائيًا',prior);
   setOptions(currency,'تلقائي',analyzePeriod(rows,period).currencies);
-  $('insightFeed').innerHTML=executiveMarkup(executiveModel(rows,period,previous.value||previousPeriod(period),currency.value));
+  $('insightFeed').innerHTML=executiveMarkup(executiveModel(rows,period,previous.value||previousComparablePeriod(rows,period),currency.value));
 }
 
 function currentReport() {
-  const p=state.period;
-  return buildExecutiveReport(executiveRows(),p,previousPeriod(p),{
+  const p=state.period, rows=executiveRows();
+  return buildExecutiveReport(rows,p,previousComparablePeriod(rows,p),{
     company:$('reportCompany').value,currency:$('reportCurrency').value
   });
 }
@@ -429,7 +428,7 @@ async function importFiles(files) {
     for (let i=0;i<files.length;i++) {
       const f=files[i],buf=await f.arrayBuffer(); names.push(f.name);
       $('progressBar').style.width=`${20+Math.round((i/files.length)*55)}%`; $('progressText').textContent=`تحليل ${f.name}…`;
-      const wb=XLSX.read(buf,{type:'array',cellDates:true});
+      const wb=XLSX.read(buf,{type:'array',cellDates:true,raw:/\.csv$/i.test(f.name)});
       wb.SheetNames.forEach(name=>{const raw=XLSX.utils.sheet_to_json(wb.Sheets[name],{defval:'',raw:true}); imported.push(...normalizeRows(raw));});
     }
     state.rows=[...state.rows,...imported]; state.sourceFiles=[...state.sourceFiles,...names]; state.lastImportAt=new Date().toISOString();
@@ -439,12 +438,12 @@ async function importFiles(files) {
   setTimeout(()=>$('importProgress').classList.add('hidden'),1800);
 }
 async function loadSample() {
-  try { const text=await fetch('./sample_financial_data.csv').then(r=>r.text()); const wb=XLSX.read(text,{type:'string'}); const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}); state.rows=normalizeRows(raw);state.sourceFiles=['sample_financial_data.csv'];state.lastImportAt=new Date().toISOString();await saveState();renderAll();showToast('تم تحميل البيانات التجريبية');switchView('dashboard'); } catch(e){console.error(e);showToast('تعذر تحميل البيانات التجريبية');}
+  try { const text=await fetch('./sample_financial_data.csv').then(r=>r.text()); const wb=XLSX.read(text,{type:'string',raw:true}); const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}); state.rows=normalizeRows(raw);state.sourceFiles=['sample_financial_data.csv'];state.lastImportAt=new Date().toISOString();await saveState();renderAll();showToast('تم تحميل البيانات التجريبية');switchView('dashboard'); } catch(e){console.error(e);showToast('تعذر تحميل البيانات التجريبية');}
 }
 
 function download(name,content,type='text/plain;charset=utf-8') { const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 function exportCsv() {
-  const data=state.rows.map(r=>({'الفترة':r.period,'القائمة المالية':statementLabel(r.statement),'الفئة':r.category,'البند':r.item,'القيمة':r.value,'الفرع':r.branch,'مركز التكلفة':r.costCenter,'العميل':r.customer,'نوع التدفق النقدي':r.cashflowType,'الموازنة':r.budget,'العملة':r.currency}));
+  const data=state.rows.map(r=>({'الفترة':r.period,'القائمة المالية':statementLabel(r.statement),'الفئة':r.category,'البند':r.item,'القيمة':r.valueProvided===false?'':r.value,'الفرع':r.branch,'مركز التكلفة':r.costCenter,'العميل':r.customer,'نوع التدفق النقدي':r.cashflowType,'الموازنة':r.budgetProvided===false?'':r.budget,'العملة':r.currencyProvided===false?'':r.currency}));
   const ws=XLSX.utils.json_to_sheet(data),csv='\ufeff'+XLSX.utils.sheet_to_csv(ws);download(`financial-data-${Date.now()}.csv`,csv,'text/csv;charset=utf-8');
 }
 function exportJson(){download(`financial-backup-${Date.now()}.json`,JSON.stringify({version:2,exportedAt:new Date().toISOString(),...state,charts:undefined,quality:state.quality},null,2),'application/json');}

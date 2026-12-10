@@ -154,3 +154,59 @@ test('equivalent reported totals in one scope are not added, and conflicting ali
  assert.equal(conflict.metrics.profit,null);
  assert.equal(conflict.healthCoverage.checks.find(x=>x.id==='profitability').status,'unavailable');
 });
+
+test('incomplete imported statements never substitute zero or a partial sum for a missing reported figure',()=>{
+ const fixture=[
+  row('income','إجمالي الإيرادات',0,{valueProvided:false,budget:1350,budgetProvided:true}),
+  row('income','إيرادات الخدمات',900,{category:'إيرادات'}),
+  row('income','إيرادات الصيانة',450,{category:'إيرادات'}),
+  row('income','إجمالي المصروفات',0,{valueProvided:true}),
+  row('balance','النقدية',0,{valueProvided:false}),
+  row('balance','الأصول المتداولة',550),
+  row('cashflow','صافي التدفق النقدي التشغيلي',0,{valueProvided:false}),
+  row('cashflow','المتحصلات من العملاء',680,{category:'تشغيلي'}),
+ ];
+ const d=analyzePeriod(fixture,'2026-11');
+ assert.equal(d.metrics.revenue,null);
+ assert.equal(d.budget.revenue.planned,1350);
+ assert.equal(d.budget.revenue.variance,null);
+ assert.equal(d.metrics.cash,null);
+ assert.equal(d.metrics.operatingCash,null);
+ assert.equal(d.metrics.expenses,0);
+ assert.ok(d.warnings.includes('missing-amounts'));
+ assert.equal(analyzePeriod([fixture[0]],'2026-11').status,'no-data');
+});
+
+test('same-frequency periods reject overlaps, gaps, ambiguous labels and unconfirmed currencies',()=>{
+ const make=(period,currency='SAR')=>row('income','إجمالي الإيرادات',100,{period,currency});
+ for (const [current,previous,reason] of [
+  ['2026-11','2026','period-frequency-mismatch'],['2026-11','2026-09','nonadjacent-period'],
+  ['2026-Q4','2026Q4','nonadjacent-period'],['Nov 2026','Oct 2026','unsupported-period']
+ ]) assert.equal(comparePeriods([make(current),make(previous)],current,previous).reason,reason);
+ const ambiguous=[make('2026-Q4'),make('2026-Q3'),make('2026Q3')];
+ assert.equal(comparePeriods(ambiguous,'2026-Q4','2026-Q3').reason,'ambiguous-period');
+ assert.equal(comparePeriods([make('2026-11',''),make('2026-10','')],'2026-11','2026-10').reason,'currency-unconfirmed');
+ assert.equal(comparePeriods([make('2026-11'),make('2026-10','JOD')],'2026-11','2026-10').reason,'different-currency');
+});
+
+test('different revenue source bases suppress only dependent comparisons, not compatible cash or expenses',()=>{
+ const prior=[
+  row('income','إيرادات المعرض',900,{period:'2026-10',category:'إيرادات'}),
+  row('income','إجمالي المصروفات',700,{period:'2026-10'}),
+  row('income','صافي الربح',200,{period:'2026-10'}),
+  row('balance','النقدية',100,{period:'2026-10'}),
+ ];
+ const current=[
+  row('income','إجمالي الإيرادات',1200),row('income','إجمالي المصروفات',750),
+  row('income','صافي الربح',450),row('balance','النقدية',250),
+ ];
+ const report=buildExecutiveReport([...prior,...current],'2026-11','2026-10');
+ assert.equal(report.comparison.comparable,true);
+ assert.equal(report.comparison.metrics.revenue,null);
+ assert.equal(report.comparison.metrics.profitMargin,null);
+ assert.deepEqual(report.comparison.suppressedMetrics,['revenue','grossProfit','operatingProfit','profitMargin']);
+ assert.equal(report.comparison.metrics.profit.change,250);
+ assert.equal(report.comparison.metrics.cash.change,150);
+ assert.equal(report.statements.income.find(x=>x.id==='profit').verticalChangePoints,null);
+ assert.equal(report.ratios.find(x=>x.id==='netMargin').comparison,null);
+});

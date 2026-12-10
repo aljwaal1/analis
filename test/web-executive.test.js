@@ -27,3 +27,11 @@ test('does not combine currencies or treat missing numbers as zero',()=>{
   row('2026','income','Revenue',1,{currency:'SEK'})
  ],'2026').now.status,'mixed-currency');
 });
+
+test('web finds the immediately prior equivalent period rather than an interleaved date label',()=>{
+ const make=(period,value)=>row(period,'قائمة الدخل','إجمالي الإيرادات',value,{currency:'JOD'});
+ const out=overview([make('2026-09',100),make('2026-10',120),make('2026',700),make('2026-10-30',370),make('2026-11',150)],'2026-11');
+ assert.equal(out.previous,'2026-10');
+ assert.equal(out.delta.metrics.revenue.change,30);
+ assert.equal(overview([make('2026Q3',100),make('2026-Q4',150)],'2026-Q4').previous,'2026Q3');
+});

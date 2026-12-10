@@ -32,6 +32,7 @@ const ratioTitles = {
 const warnings = {
  'missing-income':'لم تُستورد قائمة الدخل.', 'missing-balance':'لم يُستورد المركز المالي.',
  'missing-cashflow':'لم تُستورد قائمة التدفقات النقدية.', 'currency-unspecified':'عملة هذه السجلات غير محددة.',
+ 'missing-amounts':'توجد مبالغ ناقصة أو غير رقمية. لا يحوّلها التطبيق إلى صفر ولا يستبدل الإجمالي الناقص بجمع جزئي.',
  unbalanced:'الأصول لا تتطابق مع مجموع الالتزامات وحقوق الملكية ضمن الهامش المسموح.',
  'revenue-unavailable':'تعذر تحديد الإيرادات.', 'expenses-unavailable':'تعذر تحديد المصروفات.'
 };
@@ -41,6 +42,21 @@ const risks = {
  'expense-budget-overrun':['المصروف الفعلي يتجاوز الموازنة','راجع البنود المعتمدة التي تفسّر الانحراف.'],
  'customer-concentration':['تركّز الإيرادات لدى عميل واحد','راجع حدود التركّز ونطاق البيانات المتاحة.']
 };
+
+const comparisonReasons = {
+ 'unsupported-period':'صيغة إحدى الفترتين غير معتمدة. استخدم سنة أو شهرًا أو ربع سنة.',
+ 'period-frequency-mismatch':'الفترتان ليستا من النوع نفسه وقد تتداخلان.',
+ 'nonadjacent-period':'الفترتان غير متتاليتين أو مرتّبتان ترتيبًا غير صحيح.',
+ 'ambiguous-period':'وجد التطبيق أكثر من تسمية للفترة نفسها. وحّد صيغة الفترة في المصدر.',
+ 'mixed-currency':'إحدى الفترتين تشمل أكثر من عملة. اختر عملة واحدة.',
+ 'missing-data':'لا توجد مبالغ قابلة للتحليل في إحدى الفترتين ضمن الاختيار الحالي.',
+ 'currency-unconfirmed':'لم تُحدد العملة في إحدى الفترتين أو كلتيهما.',
+ 'different-currency':'عملة الفترة الحالية تختلف عن عملة الفترة السابقة.'
+};
+const comparableBasisNote='لم تُحسب التغيرات لبعض البنود بسبب اختلاف أساس القياس.';
+export const comparisonNotice = comparison => comparison?.comparable
+ ? 'المقارنة بين فترتين متتاليتين من النوع نفسه وبالعملة نفسها.'+(comparison.suppressedMetrics?.length ? ' '+comparableBasisNote : '')
+ : 'المقارنة غير متاحة. '+(comparisonReasons[comparison?.reason]||'يلزم وجود فترتين متتاليتين من النوع نفسه وبالعملة نفسها.');
 
 export function executiveModel(rows, current, previous, currency) {
  const options = currency ? {currency} : {};
@@ -69,13 +85,12 @@ export function executiveCards(now,comparison,keys=Object.keys(titles)) {
 export const budgetView = now => table(['البند','الفعلي','الموازنة','الانحراف','الانحراف ٪','الاستهلاك','المتبقي','التقييم'],[['الإيرادات',now.budget.revenue],['المصروفات',now.budget.expenses]].map(([title,b])=>[
  title,out(b.actual,now.currency),out(b.planned,now.currency),signed(b.variance,now.currency),signed(b.variancePercent,'٪'),out(b.utilization,'٪'),out(b.remaining,now.currency),b.favorable==null?'—':b.favorable?'ملائم':'غير ملائم'
 ]));
-export function executiveMarkup({now,before,comparison}) {
+export function executiveMarkup({now,comparison}) {
  if(now.status==='mixed-currency') return '<p role="status" class="empty-state">تتضمن الفترة عملات متعددة. اختر عملة واحدة؛ لا يجمع التطبيق عملات مختلفة.</p>';
  if(now.status!=='ok') return '<p role="status" class="empty-state">لا توجد بيانات لهذه الفترة والعملة.</p>';
- const comparable=comparison?.comparable;
- const msg=comparable?'المقارنة بين فترتين متتاليتين وبالعملة نفسها. «—» تعني أن القيمة غير متاحة، وليس أنها صفر.':'القيم المقارنة غير متاحة: يلزم وجود فترتين متتاليتين من النوع نفسه والعملة نفسها. «—» لا تعني صفرًا.';
+ const msg=comparisonNotice(comparison)+' «—» لا تعني صفرًا.';
  const drivers=(title,arr)=>section(title,table(['البند','السابق','الحالي','التغير'],(arr||[]).slice(0,8).map(x=>[esc(x.label),out(x.previous,now.currency),out(x.current,now.currency),signed(x.change,now.currency)])));
- const ratiosView=Object.entries(ratioTitles).map(([key,[ar,en,f,unit]])=>[ar,`<bdi lang="en">${en}</bdi>`,f,out(now.ratios[key],unit),out(comparable?before?.ratios[key]:null,unit)]);
+ const ratiosView=Object.entries(ratioTitles).map(([key,[ar,en,f,unit]])=>[ar,`<bdi lang="en">${en}</bdi>`,f,out(now.ratios[key],unit),out(comparison?.ratios?.[key]?.previous,unit)]);
  const parties=now.concentration;
  const groupTables=(dimension)=>['revenue','expenses'].map((key)=>`<h4>${key==='revenue'?'الإيرادات المفصّلة':'المصروفات المفصّلة'}</h4>`+table(['المجموعة','القيمة'],(now.comparisons[dimension]?.[key]||[]).slice(0,10).map(x=>[esc(x.label),out(x.value,now.currency)]))).join('');
  const ds=comparison?.metrics;
@@ -122,8 +137,8 @@ export function reportMarkup(report) {
  const currency=meta.currency;
  const heading=(h,body)=>`<section class="report-section"><h3>${h}</h3>${body}</section>`;
  const label=id=>titles[id]?.[0]||additionalMetrics[id]||esc(id);
- const headingBlock=`<header class="report-cover"><p class="eyebrow">التقرير التنفيذي</p><h3><bdi>${esc(meta.company||'اسم المنشأة غير محدد')}</bdi></h3><p>الفترة: <bdi>${esc(meta.period)}</bdi> · العملة: <bdi>${esc(currency||'غير محددة')}</bdi></p><p>${comparison.comparable?'الفترة المقارنة: <bdi>'+esc(meta.previous)+'</bdi>':'المقارنة غير متاحة. يلزم وجود فترتين متتاليتين من النوع نفسه وبالعملة نفسها.'}</p></header>`;
- const deltaRows=Object.entries(comparison.metrics).filter(([id,value])=>id!=='profitMargin'&&Number.isFinite(value.change)).map(([id,d])=>[label(id),out(d.previous,currency),out(d.current,currency),signed(d.change,currency),signed(d.percent,'٪')]);
+ const headingBlock=`<header class="report-cover"><p class="eyebrow">التقرير التنفيذي</p><h3><bdi>${esc(meta.company||'اسم المنشأة غير محدد')}</bdi></h3><p>الفترة: <bdi>${esc(meta.period)}</bdi> · العملة: <bdi>${esc(currency||'غير محددة')}</bdi></p><p>${comparison.comparable?'الفترة المقارنة: <bdi>'+esc(meta.previous)+'</bdi>':''}</p><p>${comparisonNotice(comparison)}</p></header>`;
+ const deltaRows=Object.entries(comparison.metrics).filter(([id,value])=>id!=='profitMargin'&&Number.isFinite(value?.change)).map(([id,d])=>[label(id),out(d.previous,currency),out(d.current,currency),signed(d.change,currency),signed(d.percent,'٪')]);
  const drivers=(d)=>table(['البند','السابق','الحالي','التغير'],d.slice(0,8).map(x=>[esc(x.label),out(x.previous,currency),out(x.current,currency),signed(x.change,currency)]));
  const statement=(entries)=>table(['البند','القيمة'],entries.map(x=>[label(x.id),out(x.value,currency)]));
  const vertical=(entries)=>table(['البند','السابق','الحالي','التغير (نقطة مئوية)'],entries.map(x=>[label(x.id),out(x.previousVerticalPercent,'٪'),out(x.verticalPercent,'٪'),signed(x.verticalChangePoints)]));

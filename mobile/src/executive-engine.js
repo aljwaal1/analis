@@ -8,7 +8,8 @@ const total = values => values.reduce((a, b) => a + b, 0);
 const add = (...values) => values.every(finite) ? total(values) : null;
 const sub = (a, b) => finite(a) && finite(b) ? a - b : null;
 const div = (a, b, scale = 1) => finite(a) && finite(b) && b > 0 ? a / b * scale : null;
-const currencyOf = row => String(row.currency ?? '').trim().toUpperCase() || null;
+const currencyOf = row => row.currencyProvided === false ? null : String(row.currency ?? '').trim().toUpperCase() || null;
+const amountAvailable = row => finite(row.value) && row.valueProvided !== false;
 const N = (row, key = 'item') => normalizeLabel(row[key]);
 const meaningful = x => String(x ?? '').trim() && !/^(?:all|total|overall|الكل|الاجمالي|جميع الفروع)$/.test(normalizeLabel(x));
 const dimensions = ['branch', 'costCenter', 'customer'];
@@ -78,7 +79,7 @@ function readRows(rows, field = 'value', sameConcept = false) {
   const grouped = new Map();
   for (const row of picked) {
     const value = row[field];
-    if (!finite(value) || (field === 'budget' && !provided(row))) return null;
+    if (field === 'value' ? !amountAvailable(row) : !provided(row)) return null;
     const key = JSON.stringify([sameConcept ? '' : N(row), ...dimensions.map(k => meaningful(row[k]) ? N(row,k) : '')]);
     if (grouped.has(key) && grouped.get(key) !== value) return null;
     grouped.set(key,value);
@@ -173,11 +174,11 @@ function describeHealthCoverage(metrics = {}, warnings = []) {
 }
 
 export function analyzePeriod(rows, period, {currency} = {}) {
-  const basis = rows.filter(row => period && String(row.period) === String(period) && finite(row.value));
-  const currencies = [...new Set(basis.map(currencyOf))];
+  const basis = rows.filter(row => period && String(row.period) === String(period));
+  const currencies = [...new Set(basis.filter(amountAvailable).map(currencyOf))];
   const selectedCurrency = currency ? currencyOf({currency}) : currencies[0];
-  const selectedRows = currency ? basis.filter(row => currencyOf(row) === selectedCurrency) : basis;
-  if (!basis.length || !selectedRows.length || (!currency && currencies.length > 1)) {
+  const selectedRows = basis.filter(row => currencyOf(row) === selectedCurrency);
+  if (!selectedRows.some(amountAvailable) || (!currency && currencies.length > 1)) {
     return {status: !currency && currencies.length > 1 ? 'mixed-currency' : 'no-data',currency:null,
       currencies,warnings:[],metrics:{},ratios:{},budget:{},comparisons:{},concentration:{},pareto:[],risks:[],healthCoverage:describeHealthCoverage()};
   }
@@ -213,6 +214,7 @@ export function analyzePeriod(rows, period, {currency} = {}) {
   const budget={revenue:budgetBucket(rev),expenses:budgetBucket(exp,true)};
   const concentrationData = concentration(rev);
   const warnings=[];
+  if (selectedRows.some(row => !amountAvailable(row))) warnings.push('missing-amounts');
   if (!income.length) warnings.push('missing-income');
   if (!balance.length) warnings.push('missing-balance');
   if (!cashflow.length) warnings.push('missing-cashflow');
@@ -239,6 +241,8 @@ export function analyzePeriod(rows, period, {currency} = {}) {
   }]));
   return {status:'ok',currency:selectedCurrency,currencies,warnings,metrics,ratios,budget,comparisons,
     concentration:concentrationData,pareto,risks,healthCoverage:describeHealthCoverage(metrics,warnings), basis:{revenue:rev.basis,expenses:exp.basis,
+      grossProfit:income.some(r=>matches(r,names.grossProfit))?'reported':'derived',
+      operatingProfit:income.some(r=>matches(r,names.operatingProfit))?'reported':'derived',
       profit:income.some(r=>matches(r,names.profit))?'reported':'identified-income-less-expenses'},
     detail:{revenue:grouped(rev.detail,'item'),expenses:grouped(exp.detail,'item',true)}};
 }
@@ -246,9 +250,9 @@ export function analyzePeriod(rows, period, {currency} = {}) {
 function periodRank(period) {
   const m = /^(\d{4})(?:-(0[1-9]|1[0-2])|-?Q([1-4]))?$/i.exec(String(period));
   if (!m) return null;
-  if (m[2]) return {frequency:'month',index:Number(m[1])*12+Number(m[2])-1,days:new Date(Date.UTC(+m[1],+m[2],0)).getUTCDate()};
+  if (m[2]) return {frequency:'month',index:Number(m[1])*12+Number(m[2])-1};
   if (m[3]) return {frequency:'quarter',index:Number(m[1])*4+Number(m[3])-1};
-  return {frequency:'year',index:Number(m[1]),days:(Date.UTC(+m[1]+1,0)-Date.UTC(+m[1],0))/864e5};
+  return {frequency:'year',index:Number(m[1])};
 }
 
 function delta(current,previous) {
@@ -266,20 +270,55 @@ function drivers(current,previous) {
   }).sort((x,y)=>Math.abs(y.change)-Math.abs(x.change));
 }
 
-function compareAnalyses(a,b,current,previous) {
-  const x=periodRank(current),y=periodRank(previous);
-  if (a.status!=='ok'||b.status!=='ok'||a.currency!==b.currency||!x||!y||
-    x.frequency!==y.frequency||x.index<=y.index || x.index-y.index!==1) {
-    return {comparable:false,reason:'missing-mixed-or-nonadjacent-period',metrics:{},revenueDrivers:[],expenseDrivers:[]};
-  }
-  const metrics=Object.fromEntries(Object.keys(a.metrics).map(k=>[k,delta(a.metrics[k],b.metrics[k])]));
-  return {comparable:true,currency:a.currency,metrics,revenueDrivers:drivers(a.detail.revenue,b.detail.revenue),
-    expenseDrivers:drivers(a.detail.expenses,b.detail.expenses)};
+// Keep raw labels for row lookup, but compare calendar identity instead of
+// lexicographic display order (annual/quarter/month labels can interleave).
+function labelsAt(rows, frequency, index) {
+  return [...new Set(rows.map(row => String(row.period)))].filter(label => {
+    const key=periodRank(label);
+    return key?.frequency===frequency && key.index===index;
+  });
 }
 
+export function previousComparablePeriod(rows,current) {
+  const x=periodRank(current);
+  if (!x || labelsAt(rows,x.frequency,x.index).length!==1) return null;
+  const labels=labelsAt(rows,x.frequency,x.index-1);
+  return labels.length===1 ? labels[0] : null;
+}
+
+const ratioDependencies = {
+  grossMargin:['grossProfit','revenue'],operatingMargin:['operatingProfit','revenue'],
+  netMargin:['profit','revenue'],ebitdaMargin:['revenue'],interestCoverage:['operatingProfit'],
+  operatingCashToProfit:['profit']
+};
+function compareAnalyses(rows,a,b,current,previous) {
+  const x=periodRank(current), y=periodRank(previous);
+  const unavailable = reason => ({comparable:false,reason,metrics:{},ratios:{},suppressedMetrics:[],revenueDrivers:[],expenseDrivers:[]});
+  if (!previous) return unavailable('missing-period');
+  if (!x||!y) return unavailable('unsupported-period');
+  if (x.frequency!==y.frequency) return unavailable('period-frequency-mismatch');
+  if (x.index-y.index!==1) return unavailable('nonadjacent-period');
+  if ([x,y].some(key=>labelsAt(rows,key.frequency,key.index).length>1)) return unavailable('ambiguous-period');
+  if (a.status==='mixed-currency'||b.status==='mixed-currency') return unavailable('mixed-currency');
+  if (a.status!=='ok'||b.status!=='ok') return unavailable('missing-data');
+  if (!a.currency||!b.currency) return unavailable('currency-unconfirmed');
+  if (a.currency!==b.currency) return unavailable('different-currency');
+
+  const incompatible = key => a.basis[key]!==b.basis[key];
+  const derived = key => a.basis[key]!=='reported' && b.basis[key]!=='reported';
+  const revenue=incompatible('revenue'), expenses=incompatible('expenses');
+  const grossProfit=incompatible('grossProfit') || (derived('grossProfit') && revenue);
+  const operatingProfit=incompatible('operatingProfit') || (derived('operatingProfit') && grossProfit);
+  const profit=incompatible('profit') || (derived('profit') && (revenue||expenses));
+  const mask={revenue,expenses,grossProfit,operatingProfit,profit,profitMargin:profit||revenue};
+  const metrics=Object.fromEntries(Object.keys(a.metrics).map(k=>[k,mask[k] ? null : delta(a.metrics[k],b.metrics[k])]));
+  const ratios=Object.fromEntries(Object.keys(a.ratios).map(k=>[k,ratioDependencies[k]?.some(id=>mask[id]) ? null : delta(a.ratios[k],b.ratios[k])]));
+  return {comparable:true,currency:a.currency,metrics,ratios,suppressedMetrics:Object.keys(mask).filter(k=>mask[k]),
+    revenueDrivers:drivers(a.detail.revenue,b.detail.revenue), expenseDrivers:drivers(a.detail.expenses,b.detail.expenses)};
+}
 
 export function comparePeriods(rows,current,previous,options) {
-  return compareAnalyses(analyzePeriod(rows,current,options),analyzePeriod(rows,previous,options),current,previous);
+  return compareAnalyses(rows,analyzePeriod(rows,current,options),analyzePeriod(rows,previous,options),current,previous);
 }
 
 const REPORT_STATEMENTS = {
@@ -304,20 +343,21 @@ const RISK_ACTIONS = {
 // serialize imported ledger rows or infer a comparison/report date.
 export function buildExecutiveReport(rows,period,previous = null,{company,currency} = {}) {
   const a=analyzePeriod(rows,period,{currency}), b=analyzePeriod(rows,previous,{currency});
-  const comparison=compareAnalyses(a,b,period,previous);
+  const comparison=compareAnalyses(rows,a,b,period,previous);
+  const suppressed = new Set(comparison.suppressedMetrics);
   const statements=Object.fromEntries(Object.entries(REPORT_STATEMENTS).map(([statement,ids]) => {
     const denominatorId=statement==='income'?'revenue':statement==='balance'?'assets':null;
     return [statement,ids.map(id => {
       const value=a.metrics[id] ?? null;
       const verticalPercent=denominatorId ? div(value,a.metrics[denominatorId],100) : null;
-      const previousVerticalPercent=denominatorId && comparison.comparable ? div(b.metrics[id],b.metrics[denominatorId],100) : null;
+      const previousVerticalPercent=denominatorId && comparison.comparable && !suppressed.has(denominatorId) && !suppressed.has(id) ? div(b.metrics[id],b.metrics[denominatorId],100) : null;
       return {id,value,verticalPercent,previousVerticalPercent,
         verticalChangePoints:sub(verticalPercent,previousVerticalPercent),comparison:comparison.metrics[id] ?? null};
     })];
   }));
   const ratios=Object.entries(REPORT_RATIOS).map(([id,unit])=>({
     id,unit,changeUnit:unit==='percent'?'percentage-points':unit,value:a.ratios[id] ?? null,
-    comparison:comparison.comparable ? delta(a.ratios[id],b.ratios[id]) : null
+    comparison:comparison.ratios[id] ?? null
   }));
   const recommendations=a.risks.flatMap(({code:risk,severity}) =>
     RISK_ACTIONS[risk] ? [{risk,severity,action:RISK_ACTIONS[risk]}] : []);
