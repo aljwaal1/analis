@@ -1,5 +1,5 @@
 const PREFIX='financial-analysis-suite-';
-const CACHE=PREFIX+'ios-dec11-polish-v3';
+const CACHE=PREFIX+'ios-dec11-review-import-v1';
 const CORE=['index.html','pwa-data.js','pwa-offline.js','pwa-ios.css','manifest.webmanifest','assets/icons/icon.svg','templates/financial_analysis_template.csv','samples/sample_financial_data.csv'];
 const scoped=path=>new URL(path,self.registration.scope).href;
 self.addEventListener('install',event=>{

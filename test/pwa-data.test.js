@@ -28,3 +28,9 @@ test('CSV rejects broken quoting and does not activate spreadsheet formulas from
  assert.throws(()=>readCsv('period,item,value\n2025,"open,10'));
  assert.match(writeCsv([{period:'2025',item:'=1+2',value:-12}]),/"'=1\+2","-12"/);
 });
+test('partial imports list actionable reasons without changing accepted source values',()=>{
+ const result=mapRows([['','', 'abc'],['2025','تالف','5','USD'],['٢٠٢٥','صالح','۰']],['period','item','value']);
+ assert.deepEqual(result.rejected,[1,2]);
+ assert.deepEqual(result.issues,[{record:1,problems:['period','item','value']},{record:2,problems:['extra']}]);
+ assert.equal(result.rows[0].value,0);
+});

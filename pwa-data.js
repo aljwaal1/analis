@@ -30,15 +30,20 @@ export const required=['period','item','value'];
 export function mapRows(records,mapping,defaultCurrency=''){
  const active=mapping.filter(Boolean);
  if(required.some(k=>!active.includes(k))||new Set(active).size!==active.length)throw new Error('Invalid column mapping');
- const rows=[],rejected=[];
+ const rows=[],rejected=[],issues=[];
  records.forEach((cells,index)=>{
   const row=Object.fromEntries(columns.map(k=>[k,'']));
   mapping.forEach((k,i)=>{if(columns.includes(k))row[k]=cells[i]??''});
   row.period=digits(row.period).trim();row.item=String(row.item).trim();row.value=amount(row.value);
   row.budget=amount(row.budget);row.budgetProvided=row.budget!==null;row.currency=code(row.currency)||code(defaultCurrency);
-  if(cells.length>mapping.length||!row.period||!row.item||row.value===null)rejected.push(index+1);else rows.push(row);
+  const problems=[];
+  if(!row.period)problems.push('period');
+  if(!row.item)problems.push('item');
+  if(row.value===null)problems.push('value');
+  if(cells.length>mapping.length)problems.push('extra');
+  if(problems.length){rejected.push(index+1);issues.push({record:index+1,problems});}else rows.push(row);
  });
- return {rows,rejected};
+ return {rows,rejected,issues};
 }
 export const code=v=>String(v??'').trim().toUpperCase();
 export const currencyScope=(rows,currency)=>rows.filter(r=>code(r.currency)===code(currency));

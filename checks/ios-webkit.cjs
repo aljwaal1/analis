@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
  try{
   browser=process.env.BROWSER==='chromium'
    ? await chromium.launch({args:['--no-sandbox']})
-   : await webkit.launch();
+   : await webkit.launch({executablePath:process.env.BROWSER_PATH||undefined});
   for(const width of [320,390]){
    server=spawn('python',['-m','http.server','8793','--bind','127.0.0.1'],{stdio:'ignore'});
    for(let i=0;i<30;i++){try{await fetch('http://127.0.0.1:8793/');break}catch{await new Promise(r=>setTimeout(r,100))}}
@@ -38,6 +38,13 @@ const assert=require('node:assert/strict');
    const fixture='الفترة,القائمة المالية,الفئة,البند,القيمة,العملة\r\n2025,قائمة الدخل,الإيرادات,خدمات,200,SEK\r\n2025,قائمة الدخل,المصروفات,رواتب,75,SEK\r\n2025,قائمة الدخل,الإيرادات,بيع,100,USD\r\n2024,قائمة الدخل,الإيرادات,قديم,999,SEK\r\n2025,قائمة الدخل,الإيرادات,تالف,xx,SEK\r\n';
    await page.locator('#file').setInputFiles({ name:'untrusted.csv',mimeType:'text/csv',buffer:Buffer.from(fixture) });
    await page.waitForFunction(()=>document.querySelector('#mapFeedback').textContent.includes('سجل غير صالح'));
+   assert.equal(await page.locator('#mapConfirm').isDisabled(),true);
+   assert.match(await page.locator('#importIssueList').innerText(),/السجل 5: القيمة مفقودة أو ليست رقمًا صالحًا/);
+   await page.locator('#allowPartial').check();
+   await page.locator('#defaultCurrency').fill('SEK');
+   assert.equal(await page.locator('#allowPartial').isChecked(),false);
+   assert.equal(await page.locator('#mapConfirm').isDisabled(),true);
+   await page.locator('#allowPartial').check();
    await page.locator('#mapConfirm').click();
    assert.equal(await page.locator('#dashCurrency').inputValue(),'__choose__');
    await page.selectOption('#dashCurrency','SEK');

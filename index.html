@@ -34,7 +34,11 @@
 <section id="cashflow" class="page"><div class="head"><div><h2>التدفقات النقدية</h2><p>البطاقات للفترة المختارة. الصافي يشمل التدفقات المصنّفة فقط؛ سجّل المدفوعات الاستثمارية والتمويلية بالسالب.</p></div></div><div id="cfKpis" class="cards"></div><div class="panel"><div class="chart"><canvas id="cfChart"></canvas></div><div class="table"><table><thead id="cfHead"></thead><tbody id="cfBody"></tbody></table></div></div></section>
 <section id="reports" class="page"><div class="head"><div><h2>التقارير والتصدير</h2><p>التقرير وملف CSV للفترة والعملة المحددتين. نسخة JSON تشمل جميع البيانات ويمكن استعادتها محليًا.</p></div></div><div class="row noprint" style="margin-bottom:12px"><button id="print" class="btn primary">طباعة / حفظ PDF</button><button id="csv" class="btn soft">CSV للفترة والعملة</button><button id="json" class="btn soft">حفظ نسخة احتياطية JSON</button><button id="restore" class="btn soft">استعادة نسخة JSON</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p id="backupStatus" class="status noprint" role="status">النسخ والاستعادة على الجهاز، دون رفع الملفات.</p><div class="panel"><div id="report" class="report"></div></div></section>
 </main></div>
-<div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p><div class="row" style="margin-top:12px"><button id="mapConfirm" class="btn primary">اعتماد البيانات</button></div></div></div><div id="toast" class="toast hidden" role="status"></div>
+<div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p>
+<section id="importIssues" class="import-issues hidden" aria-labelledby="importIssuesHeading">
+<h3 id="importIssuesHeading">سجلات تحتاج إلى تصحيح</h3><p>الترقيم يبدأ من أول سجل غير فارغ بعد العناوين. صحّح الملف الأصلي وأعد اختياره، أو استورد السجلات الصالحة فقط.</p>
+<ol id="importIssueList"></ol><p id="moreImportIssues"></p>
+<label id="partialOption"><input type="checkbox" id="allowPartial"> أوافق على استبعاد السجلات غير الصالحة</label></section><div class="row" style="margin-top:12px"><button id="mapConfirm" class="btn primary">اعتماد البيانات</button></div></div></div><div id="toast" class="toast hidden" role="status"></div>
 <script type="module">
 import {readCsv,mapRows,writeCsv,currencyScope,code,comparablePeriods,financialRatios,classifiedCash,comparisonRows,writeComparisonCsv,readFinanceBackup,writeFinanceBackup,isRevenue as isRev,isExpense as isExp} from "./pwa-data.js";
 import {connectOffline} from "./pwa-offline.js";
@@ -237,6 +241,11 @@ function suggest(header){
  return Object.keys(aliases).find(k=>[k,...aliases[k]].some(v=>normalize(v)===h))||
  Object.keys(aliases).find(k=>aliases[k].some(v=>h.startsWith(normalize(v)+' ')))||'';
 }
+const issueLabels={period:'الفترة مفقودة',item:'البند مفقود',value:'القيمة مفقودة أو ليست رقمًا صالحًا',extra:'خانات زائدة بعد آخر عنوان؛ راجع فواصل الملف'};
+function refreshMapping(){
+ $('allowPartial').checked=false;
+ return mappingPreview();
+}
 function mappingPreview(){
  if(!pending)return null;
  try{
@@ -244,12 +253,18 @@ function mappingPreview(){
   if(currency&&!/^[a-z]{3}$/i.test(currency))throw 'اكتب رمز عملة من 3 حروف، مثل SEK.';
   const result=mapRows(pending.records,pending.fields,currency);
   const currencies=[...new Set(result.rows.map(r=>currencyLabel(r.currency)))].join('، ');
-  const rejected=result.rejected;
+  const issues=result.issues;
   $('mapFeedback').textContent=fmt(result.rows.length)+' سجل صالح'+(currencies?' · العملات: '+currencies:'')+
-    (rejected.length?' · '+fmt(rejected.length)+' سجل غير صالح لن يُستورد (أولها: '+rejected.slice(0,4).join('، ')+').':'');
-  $('mapConfirm').disabled=!result.rows.length;
+    (issues.length?' · '+fmt(issues.length)+' سجل غير صالح.':'');
+  $('importIssues').classList.toggle('hidden',!issues.length);
+  $('importIssueList').replaceChildren(...issues.slice(0,8).map(({record,problems})=>
+    node('li','السجل '+fmt(record)+': '+problems.map(problem=>issueLabels[problem]).join('، '))));
+  $('moreImportIssues').textContent=issues.length>8?'تظهر أول 8 سجلات فقط. بقية السجلات غير الصالحة لن تُستورد.':'';
+  $('partialOption').classList.toggle('hidden',!result.rows.length);
+  $('allowPartial').disabled=!result.rows.length;
+  $('mapConfirm').disabled=!result.rows.length||(!!issues.length&&!$('allowPartial').checked);
   return result;
- }catch(error){$('mapFeedback').textContent=typeof error==='string'?error:'عيّن الفترة والبند والقيمة، ولا تربط أكثر من عمود بالحقل نفسه.';$('mapConfirm').disabled=true;return null}
+ }catch(error){$('importIssues').classList.add('hidden');$('mapFeedback').textContent=typeof error==='string'?error:'عيّن الفترة والبند والقيمة، ولا تربط أكثر من عمود بالحقل نفسه.';$('mapConfirm').disabled=true;return null}
 }
 function openMap(name,{headers,records}){
  pending={name,records,fields:headers.map(suggest)};
@@ -259,12 +274,12 @@ function openMap(name,{headers,records}){
   const label=node('label',null,'map'),description=node('div'),select=node('select');
   description.append(node('b',header||'العمود '+fmt(i+1)),node('small',records.slice(0,3).map(r=>r[i]).filter(v=>v!=null&&v!=='').join(' • ')));
   select.replaceChildren(...fields.map(([value,text])=>option(value,text)));
-  select.value=pending.fields[i];select.onchange=()=>{pending.fields[i]=select.value;mappingPreview()};
+  select.value=pending.fields[i];select.onchange=()=>{pending.fields[i]=select.value;refreshMapping()};
   label.append(description,select);fragment.append(label);
  });
  $('mapGrid').replaceChildren(fragment);
  $('defaultCurrency').value='';$('importMode').value='replace';$('importMode').querySelector('[value=append]').disabled=source==='sample'||!dataset.length;
- $('mapping').classList.remove('hidden');$('mapClose').focus();mappingPreview();
+ $('mapping').classList.remove('hidden');$('mapClose').focus();refreshMapping();
 }
 function closeMap(){pending=null;$('mapping').classList.add('hidden');$('choose').focus()}
 let excelLoader;
@@ -302,7 +317,7 @@ async function readFile(file){
 $('mapConfirm').onclick=()=>{
  if(!pending)return;
  const result=mappingPreview();
- if(!result?.rows.length)return;
+ if(!result?.rows.length||$('mapConfirm').disabled)return;
  const append=$('importMode').value==='append'&&source!=='sample',name=pending.name;
  const existingScopes=new Set(dataset.map(row=>JSON.stringify([String(row.period),code(row.currency)])));
  if(append&&result.rows.some(row=>existingScopes.has(JSON.stringify([String(row.period),code(row.currency)])))&&!confirm('يتضمن الملف فترات وعملات موجودة مسبقًا. الإضافة تجمع السجلات ولا تحذف التكرار. هل تريد المتابعة؟'))return;
@@ -316,11 +331,13 @@ $('mapClose').onclick=closeMap;
 $('mapping').addEventListener('keydown',event=>{
  if(event.key==='Escape'){event.preventDefault();closeMap();return}
  if(event.key!=='Tab')return;
- const items=[...$('mapping').querySelectorAll('input,select,button:not(:disabled)')];
+ const items=[...$('mapping').querySelectorAll('input:not(:disabled),select:not(:disabled),button:not(:disabled)')].filter(item=>item.getClientRects().length);
  if(event.shiftKey&&document.activeElement===items[0]){event.preventDefault();items.at(-1).focus()}
  if(!event.shiftKey&&document.activeElement===items.at(-1)){event.preventDefault();items[0].focus()}
 });
-$('defaultCurrency').oninput=mappingPreview;
+$('defaultCurrency').oninput=refreshMapping;
+$('importMode').onchange=refreshMapping;
+$('allowPartial').onchange=mappingPreview;
 $('choose').onclick=()=>$('file').click();$('file').onchange=e=>readFile(e.target.files[0]);
 function loadSample(){
  if(source==='personal'&&dataset.length&&!confirm('تحميل العينة سيستبدل بياناتك المحلية. صدّر البيانات أولًا إن أردت الاحتفاظ بنسخة. المتابعة؟'))return;

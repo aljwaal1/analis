@@ -66,3 +66,5 @@ main{padding-inline:max(18px,env(safe-area-inset-left)) max(18px,env(safe-area-i
 #compare .table :is(th,td){white-space:normal;overflow-wrap:anywhere}
 #compare .table :is(th,td):last-child{width:40%}
 #compare .table:focus-visible{outline:2px solid var(--p);outline-offset:2px}
+
+.import-issues{margin-block:12px;padding:12px;border:1px solid #d5ab71;border-radius:12px;background:#fff9ed;color:#60390c;line-height:1.55}.import-issues h3{margin:0}.import-issues ol{list-style:none;padding:0}.import-issues li{margin-block:4px}.import-issues label{min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700}.import-issues input{width:20px;height:20px;flex:none;margin:0}
