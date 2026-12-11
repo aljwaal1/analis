@@ -35,3 +35,29 @@ test('backup preserves source, mixed currencies, zero and absence while rejectin
  assert.throws(()=>pwa.readFinanceBackup(JSON.stringify([rows[0],{...rows[1],value:null}])));
  assert.throws(()=>pwa.readFinanceBackup(JSON.stringify({version:2,rows})));
 });
+test('period comparisons keep scope, sort chronologically and retain true zero versus unknown',()=>{
+ const input=[
+  {...row('إيراد أ',60,'إيرادات'),period:'2025',currency:'SEK'},
+  {...row('إيراد صفر',0,'إيرادات'),period:'2024',currency:'SEK'},
+  {...row('مصروف صفر',0,'مصروفات'),period:'2024',currency:'SEK'},
+  {...row('مصروف أ',25,'مصروفات'),period:'2026',currency:'SEK'},
+  {...row('Quarter',777,'إيرادات'),period:'2025-Q4',currency:'SEK'},
+  {...row('Currency',333,'مصروفات'),period:'2025',currency:'USD'}
+ ];
+ const scope={dimension:'period',period:'2025',currency:'SEK'};
+ assert.deepEqual(pwa.comparisonRows(input,{...scope,metric:'profit'}),[['2024',0],['2025',null]]);
+ assert.deepEqual(pwa.comparisonRows(input,{...scope,metric:'revenue'}),[['2024',0],['2025',60]]);
+});
+test('dimension splits explain unclassified and guard absent metrics; CSV preserves blank/null, zero and unsafe headings',()=>{
+ const source=[
+  {...row('Revenue',0,'إيرادات'),currency:'SEK',branch:'=formula'},
+  {...row('Expense',25,'مصروفات'),currency:'SEK',branch:'ب'},
+  {...row('Other',100),currency:'SEK'}
+ ];
+ const scope={dimension:'branch',period:'2025',currency:'SEK',metric:'revenue'};
+ const records=pwa.comparisonRows(source,scope);
+ assert.deepEqual(records,[['=formula',0],['ب',null],['غير محدد',null]]);
+ const parsed=pwa.readCsv(pwa.writeComparisonCsv(records,scope));
+ assert.deepEqual(parsed.headers,['dimension','group','metric','selected_period','currency','value']);
+ assert.deepEqual(parsed.records,[['branch',"'=formula",'revenue','2025','SEK','0'],['branch','ب','revenue','2025','SEK',''],['branch','غير محدد','revenue','2025','SEK','']]);
+});

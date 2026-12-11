@@ -23,13 +23,20 @@
 <section id="ratios" class="page"><div class="head"><div><h2>النسب المالية</h2><p>24 مؤشرًا. «غير متاح» يعني أن البيانات اللازمة غير مكتملة أو غير قابلة للقسمة. تُحتسب بعض النسب باستخدام رصيد الفترة لا متوسط الرصيد.</p></div><div class="filters"><label>الفترة<select id="rPeriod"></select></label></div></div><div id="ratioCards" class="ratio-grid"></div></section>
 <section id="expenses" class="page"><div class="head"><div><h2>تحليل المصروفات</h2><p>أعلى البنود واتجاه المصروفات.</p></div><div class="filters"><label>التجميع<select id="eDim"><option value="item">البند</option><option value="category">الفئة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option></select></label></div></div><div class="panel"><div class="chart"><canvas id="eChart"></canvas></div><div class="table"><table><thead id="eHead"></thead><tbody id="eBody"></tbody></table></div></div></section>
 <section id="revenue" class="page"><div class="head"><div><h2>تحليل الإيرادات</h2><p>مصادر الإيرادات والعملاء والفروع.</p></div><div class="filters"><label>التجميع<select id="revDim"><option value="item">البند</option><option value="category">الفئة</option><option value="customer">العميل</option><option value="branch">الفرع</option></select></label></div></div><div class="panel"><div class="chart"><canvas id="revChart"></canvas></div><div class="table"><table><thead id="revHead"></thead><tbody id="revBody"></tbody></table></div></div></section>
-<section id="compare" class="page"><div class="head"><div><h2>المقارنات</h2><p>مقارنة الفترات أو الفروع أو مراكز التكلفة أو العملاء.</p></div><div class="filters"><label>البعد<select id="cDim"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option></select></label><label>المقياس<select id="cMetric"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">الربح</option><option value="value">إجمالي القيم</option></select></label></div></div><div class="panel"><div class="chart"><canvas id="cChart"></canvas></div><div class="table"><table><thead id="cHead"></thead><tbody id="cBody"></tbody></table></div></div></section>
+<section id="compare" class="page">
+<div class="head"><div><h2>المقارنات</h2><p>قارن الفترات أو الفروع أو مراكز التكلفة أو العملاء دون خلط العملات.</p></div></div>
+<div class="panel compare-settings"><div class="filters">
+<label>العملة<select id="cmpCurrency"></select></label><label>الفترة المختارة<select id="cmpPeriod"></select></label>
+<label>البعد<select id="cDim"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option></select></label>
+<label>المقياس<select id="cMetric"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">نتيجة الفترة</option><option value="value">مجموع القيم المطلقة</option></select></label></div>
+<p id="cmpScope" class="hint" role="status"></p><button id="cmpExport" class="btn soft noprint" type="button" disabled>تنزيل جدول المقارنة CSV</button></div>
+<div class="panel"><div class="chart" aria-hidden="true"><canvas id="cChart"></canvas></div><div class="table" role="region" aria-label="بيانات المقارنة" tabindex="0"><table><thead id="cHead"></thead><tbody id="cBody"></tbody></table></div></div></section>
 <section id="cashflow" class="page"><div class="head"><div><h2>التدفقات النقدية</h2><p>البطاقات للفترة المختارة. الصافي يشمل التدفقات المصنّفة فقط؛ سجّل المدفوعات الاستثمارية والتمويلية بالسالب.</p></div></div><div id="cfKpis" class="cards"></div><div class="panel"><div class="chart"><canvas id="cfChart"></canvas></div><div class="table"><table><thead id="cfHead"></thead><tbody id="cfBody"></tbody></table></div></div></section>
 <section id="reports" class="page"><div class="head"><div><h2>التقارير والتصدير</h2><p>التقرير وملف CSV للفترة والعملة المحددتين. نسخة JSON تشمل جميع البيانات ويمكن استعادتها محليًا.</p></div></div><div class="row noprint" style="margin-bottom:12px"><button id="print" class="btn primary">طباعة / حفظ PDF</button><button id="csv" class="btn soft">CSV للفترة والعملة</button><button id="json" class="btn soft">حفظ نسخة احتياطية JSON</button><button id="restore" class="btn soft">استعادة نسخة JSON</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p id="backupStatus" class="status noprint" role="status">النسخ والاستعادة على الجهاز، دون رفع الملفات.</p><div class="panel"><div id="report" class="report"></div></div></section>
 </main></div>
 <div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p><div class="row" style="margin-top:12px"><button id="mapConfirm" class="btn primary">اعتماد البيانات</button></div></div></div><div id="toast" class="toast hidden" role="status"></div>
 <script type="module">
-import {readCsv,mapRows,writeCsv,currencyScope,code,comparablePeriods,financialRatios,classifiedCash,readFinanceBackup,writeFinanceBackup,isRevenue as isRev,isExpense as isExp} from "./pwa-data.js";
+import {readCsv,mapRows,writeCsv,currencyScope,code,comparablePeriods,financialRatios,classifiedCash,comparisonRows,writeComparisonCsv,readFinanceBackup,writeFinanceBackup,isRevenue as isRev,isExpense as isExp} from "./pwa-data.js";
 import {connectOffline} from "./pwa-offline.js";
 const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}),pct=n=>Number(n||0).toFixed(2)+'%';
 const storageKey='fas_rows';
@@ -180,7 +187,31 @@ function renderRatios(){
  }));
 }
 function renderGroup(kind,dim,head,body,chartId){const m=agg(r=>String(r.period)===$('dashPeriod').value&&(kind==='rev'?isRev(r):isExp(r)),dim,true),a=Object.entries(m).sort((x,y)=>y[1]-x[1]);table([dim==='item'?'البند':'التجميع','القيمة','النسبة'],a.map(x=>[x[0],fmt(x[1]),pct(a.reduce((s,z)=>s+z[1],0)?x[1]/a.reduce((s,z)=>s+z[1],0)*100:0)]),head,body);chart(chartId,a.slice(0,12).map(x=>x[0]),[{name:kind==='rev'?'الإيرادات':'المصروفات',data:a.slice(0,12).map(x=>x[1])}])}
-function renderCompare(){const d=$('cDim').value,m=$('cMetric').value,pool=rows.filter(r=>d==='period'?scopedPeriods($('dashPeriod').value).includes(String(r.period)):String(r.period)===$('dashPeriod').value),keys=[...new Set(pool.map(r=>r[d]||'غير محدد'))],a=keys.map(k=>{const f=pool.filter(r=>(r[d]||'غير محدد')===k);let v=m==='revenue'?f.filter(isRev).reduce((s,r)=>s+Math.abs(+r.value||0),0):m==='expenses'?f.filter(isExp).reduce((s,r)=>s+Math.abs(+r.value||0),0):m==='profit'?f.filter(isRev).reduce((s,r)=>s+Math.abs(+r.value||0),0)-f.filter(isExp).reduce((s,r)=>s+Math.abs(+r.value||0),0):f.reduce((s,r)=>s+Math.abs(+r.value||0),0);return[k,v]});table(['البعد','القيمة'],a.map(x=>[x[0],fmt(x[1])]),'cHead','cBody');chart('cChart',a.map(x=>x[0]),[{name:'القيمة',data:a.map(x=>x[1])}])}
+function comparisonScope(){
+ return {dimension:$('cDim').value,metric:$('cMetric').value,period:$('dashPeriod').value,currency:selectedCurrency()};
+}
+function renderCompare(){
+ for(const [view,sourceId] of [['cmpCurrency','dashCurrency'],['cmpPeriod','dashPeriod']]){
+  const control=$(view),source=$(sourceId);
+  // Leave focused selectors alone during ordinary render calls.
+  if(control.options.length!==source.options.length||[...control.options].some((o,i)=>o.value!==source.options[i].value||o.text!==source.options[i].text)){
+   control.replaceChildren(...[...source.options].map(o=>o.cloneNode(true)));
+  }
+  control.value=source.value;control.disabled=!source.options.length;
+ }
+ const settings=comparisonScope(),{dimension,metric,period,currency}=settings;
+ const entries=currency==='__choose__'?[]:comparisonRows(dataset,settings);
+ const label=$('cMetric').selectedOptions[0]?.textContent||'القيمة';
+ const shown=entries.filter(([,v])=>Number.isFinite(v)).length;
+ $('cmpScope').textContent=currency==='__choose__'?'اختر عملة قبل المقارنة.':!period?'استورد ملفًا يحتوي على فترة للتحليل.':
+  (dimension==='period'?'فترات مماثلة حتى '+period:'بيانات الفترة '+period)+' · العملة: '+currencyLabel(currency)+
+  ' · '+shown+' من '+entries.length+' بقيمة متاحة.'+
+  (metric==='value'?' مجموع القيم المطلقة مقياس استكشافي، وليس إجمالي قائمة مالية.':' الرمز «—» يعني عدم توفر البيانات.')+(entries.length>12?' يعرض الرسم أول 12 مجموعة؛ الجدول والتنزيل يشملان الجميع.':'');
+ $('cmpExport').disabled=!entries.length;
+ table([$('cDim').selectedOptions[0]?.textContent||'البعد',label],entries.length?entries.map(([key,value])=>[key,showValue(value)]):[['لا توجد صفوف للمقارنة','—']],'cHead','cBody');
+ const chartRows=entries.slice(0,12);
+ chart('cChart',chartRows.map(x=>x[0]),[{name:label,data:chartRows.map(x=>x[1])}]);
+}
 function renderCash(){
  const p=$('dashPeriod').value,ps=scopedPeriods(p).filter(x=>x<=p),a=ps.map(period=>[period,cashTotals(period)]),current=cashTotals(p);
  const fields=[['operating','تشغيلي'],['investing','استثماري'],['financing','تمويلي'],['net','الصافي المصنّف']];
@@ -307,6 +338,8 @@ document.querySelectorAll('.nav').forEach(b=>b.onclick=()=>go(b.dataset.page));
 $('menu').onclick=()=>menu(!$('side').classList.contains('open'));
 $('goReport').onclick=()=>go('reports');$('goImport').onclick=()=>go('import');
 $('dashCurrency').onchange=scope;
+$('cmpCurrency').onchange=()=>{$('dashCurrency').value=$('cmpCurrency').value;scope()};
+$('cmpPeriod').onchange=()=>{$('dashPeriod').value=$('cmpPeriod').value;periodFilter();renderAll()};
 $('dashPeriod').onchange=()=>{periodFilter();renderAll()};
 ['hFrom','hTo','vPeriod','vStatement','rPeriod','eDim','revDim','cDim','cMetric'].forEach(id=>$(id).onchange=renderAll);
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(renderAll,120)});
@@ -317,6 +350,12 @@ function download(name,text,type){
 $('csv').onclick=()=>{
  const period=$('dashPeriod').value;
  if(period)download('financial-'+period.replace(/[^a-zA-Z0-9_-]/g,'_')+'.csv',writeCsv(rows.filter(r=>String(r.period)===period)),'text/csv;charset=utf-8');
+};
+$('cmpExport').onclick=()=>{
+ const settings=comparisonScope();
+ if(settings.currency==='__choose__')return;
+ const values=comparisonRows(dataset,settings);
+ if(values.length)download('financial-comparison.csv',writeComparisonCsv(values,settings),'text/csv;charset=utf-8');
 };
 $('json').onclick=()=>download('financial-data-backup.json',writeFinanceBackup(dataset,source),'application/json');
 $('restore').onclick=()=>$('backupFile').click();

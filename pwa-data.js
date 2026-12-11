@@ -49,19 +49,48 @@ function precision(period){
  return '';
 }
 export const comparablePeriods=(periods,current)=>periods.filter(p=>p===current||precision(current)&&precision(p)===precision(current)).sort();
+const quoteCsv=(value,numeric=false)=>{
+ const text=String(value??'');
+ const safe=numeric||!/^[\u0000-\u0020]*[=+@\-]/.test(text)?text:"'"+text;
+ return '"'+safe.replaceAll('"','""')+'"';
+};
+const csvText=(header,records)=>'\ufeff'+[header.join(','),...records].join('\r\n');
 export function writeCsv(rows){
- const field=(v,k)=>{
-  const text=String(v??'');
-  const safe=['value','budget'].includes(k)||!/^[\u0000-\u0020]*[=+@\-]/.test(text)?text:"'"+text;
-  return '"'+safe.replaceAll('"','""')+'"';
- };
- return '\ufeff'+[columns.join(','),...rows.map(r=>columns.map(k=>field(r[k+'Provided']===false?'':r[k],k)).join(','))].join('\r\n');
+ return csvText(columns,rows.map(r=>columns.map(k=>quoteCsv(r[k+'Provided']===false?'':r[k],['value','budget'].includes(k))).join(',')));
 }
 
 export const isRevenue=r=>/إيراد|revenue|sales/i.test(r.category+' '+r.statement);
 export const isExpense=r=>/مصروف|تكلفة|expense|cost/i.test(r.category+' '+r.statement);
 const quantified=(list,transform)=>list.length?list.reduce((sum,row)=>sum+transform(row.value),0):null;
 const validValues=rows=>rows.filter(r=>Number.isFinite(r.value));
+export function comparisonRows(input,{dimension,metric,period,currency}){
+ if(!['period','branch','costCenter','customer'].includes(dimension)||
+    !['revenue','expenses','profit','value'].includes(metric)||!period)return [];
+ const rows=validValues(currencyScope(input,currency));
+ const eligible=dimension==='period'
+  ?new Set(comparablePeriods([...new Set(rows.map(r=>String(r.period)))],period).filter(p=>p<=period))
+  :new Set([period]);
+ const groups=new Map();
+ for(const row of rows){
+  if(!eligible.has(String(row.period)))continue;
+  const key=String(row[dimension]||'غير محدد');
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(row);
+ }
+ const totals=list=>{
+  const revenue=quantified(list.filter(isRevenue),Math.abs),expenses=quantified(list.filter(isExpense),Math.abs);
+  if(metric==='revenue')return revenue;
+  if(metric==='expenses')return expenses;
+  if(metric==='profit')return revenue===null||expenses===null?null:revenue-expenses;
+  return quantified(list,Math.abs);
+ };
+ const entries=[...groups].map(([key,list])=>[key,totals(list)]);
+ return dimension==='period'?entries.sort(([a],[b])=>a.localeCompare(b,'en')):entries;
+}
+export function writeComparisonCsv(entries,{dimension,metric,period,currency}){
+ return csvText(['dimension','group','metric','selected_period','currency','value'],entries.map(([group,value])=>
+  [dimension,group,metric,period,currency,Number.isFinite(value)?value:''].map((field,i)=>quoteCsv(field,i===5)).join(',')));
+}
 export function classifiedCash(rows,expense=isExpense){
  const flows={operating:[],investing:[],financing:[]};
  for(const row of validValues(rows)){

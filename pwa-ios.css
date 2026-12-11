@@ -54,3 +54,15 @@ main{padding-inline:max(18px,env(safe-area-inset-left)) max(18px,env(safe-area-i
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 @media print{.workspace-status,#refreshApp{display:none!important}main{padding:0}}
+
+.compare-settings{margin-block-end:12px}
+.compare-settings .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-block-end:8px}
+.compare-settings label{display:flex;flex-direction:column;gap:3px;min-width:0}
+.compare-settings select{width:100%;min-width:0}
+#cmpScope{margin:10px 0;line-height:1.6}
+@media(max-width:600px){.compare-settings .filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(print){.compare-settings{margin-block-end:6px}}
+#compare .table table{min-width:0;table-layout:fixed}
+#compare .table :is(th,td){white-space:normal;overflow-wrap:anywhere}
+#compare .table :is(th,td):last-child{width:40%}
+#compare .table:focus-visible{outline:2px solid var(--p);outline-offset:2px}
