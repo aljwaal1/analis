@@ -1,5 +1,26 @@
-const CACHE="financial-analysis-suite-v1.0.2";
-const CORE=["./","index.html","manifest.webmanifest","assets/icons/icon.svg","templates/financial_analysis_template.csv","samples/sample_financial_data.csv"];
-self.addEventListener("install",event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)));self.skipWaiting()});
-self.addEventListener("activate",event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))));self.clients.claim()});
-self.addEventListener("fetch",event=>{if(event.request.method!=="GET")return;event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request).then(response=>{const copy=response.clone();caches.open(CACHE).then(cache=>cache.put(event.request,copy));return response}).catch(()=>event.request.mode==="navigate"?caches.match("index.html"):Response.error())))});
+const PREFIX='financial-analysis-suite-';
+const CACHE=PREFIX+'ios-dec11-v1';
+const CORE=['index.html','pwa-data.js','pwa-offline.js','pwa-ios.css','manifest.webmanifest','assets/icons/icon.svg','templates/financial_analysis_template.csv','samples/sample_financial_data.csv'];
+const scoped=path=>new URL(path,self.registration.scope).href;
+self.addEventListener('install',event=>{
+ event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE.map(path=>new Request(scoped(path),{cache:'reload'})))));
+});
+self.addEventListener('activate',event=>{
+ event.waitUntil((async()=>{
+  const names=await caches.keys();
+  await Promise.all(names.filter(name=>name.startsWith(PREFIX)&&name!==CACHE).map(name=>caches.delete(name)));
+  await self.clients.claim();
+ })());
+});
+self.addEventListener('message',event=>{if(event.data==='ACTIVATE_REVIEWED_UPDATE')self.skipWaiting()});
+self.addEventListener('fetch',event=>{
+ const req=event.request;
+ const url=new URL(req.url);
+ if(req.method!=='GET'||!url.href.startsWith(self.registration.scope))return;
+ if(req.mode==='navigate'){
+  event.respondWith(caches.open(CACHE).then(cache=>cache.match(scoped('index.html'))).then(saved=>saved||fetch(req)));
+  return;
+ }
+ if(!CORE.some(path=>scoped(path)===url.href))return;
+ event.respondWith(caches.open(CACHE).then(cache=>cache.match(req)).then(saved=>saved||fetch(req)));
+});
