@@ -150,12 +150,14 @@
           <div><span class="eyebrow">التحليل المالي</span><h2>القوائم المالية والتحليل الأفقي والرأسي</h2><p>قارن الفترات، اعرف مساهمة كل بند، وحدد مصادر التغير الرئيسية.</p></div>
           <div class="filter-row">
             <select aria-label="فترة القائمة المالية" id="statementPeriod" class="control"></select>
+            <select aria-label="عملة القائمة المالية" id="statementCurrency" class="control"></select>
             <select aria-label="نوع القائمة المالية" id="statementType" class="control"><option value="income">قائمة الدخل</option><option value="balance">المركز المالي</option><option value="cashflow">التدفقات النقدية</option></select>
           </div>
         </div>
+        <p id="statementScope" class="muted" role="status"></p>
         <div id="statementCards" class="kpi-grid compact-grid"></div>
         <div class="content-grid equal">
-          <article class="panel"><div class="panel-head"><div><span class="eyebrow">التحليل الرأسي</span><h3>نسبة كل بند من الإجمالي</h3></div></div><div class="chart-wrap"><canvas id="verticalChart"></canvas></div></article>
+          <article class="panel"><div class="panel-head"><div><span class="eyebrow">التحليل الرأسي</span><h3>النسبة إلى الإيرادات أو الأصول</h3></div></div><div class="chart-wrap"><canvas id="verticalChart"></canvas></div></article>
           <article class="panel"><div class="panel-head"><div><span class="eyebrow">التحليل الأفقي</span><h3>التغير عن الفترة السابقة</h3></div></div><div class="chart-wrap"><canvas id="horizontalChart"></canvas></div></article>
         </div>
         <article class="panel"><div class="panel-head"><div><span class="eyebrow">تفاصيل</span><h3>جدول البنود</h3></div></div><div class="table-wrap"><table><thead id="statementHead"></thead><tbody id="statementBody"></tbody></table></div></article>
@@ -163,20 +165,22 @@
 
       <section class="view" id="view-ratios">
         <div class="section-intro">
-          <div><span class="eyebrow">مؤشرات الأداء</span><h2>النسب المالية المتقدمة</h2><p>النتيجة، المقارنة بالفترة السابقة، التفسير، ودرجة التقييم.</p></div>
-          <div class="filter-row"><select aria-label="فترة النسب المالية" id="ratioPeriod" class="control"></select><select aria-label="مجموعة النسب المالية" id="ratioGroup" class="control"><option value="all">كل المجموعات</option><option value="liquidity">السيولة</option><option value="profitability">الربحية</option><option value="leverage">المديونية</option><option value="efficiency">الكفاءة</option><option value="growth">النمو</option></select></div>
+          <div><span class="eyebrow">مؤشرات الأداء</span><h2>النسب المالية المتقدمة</h2><p>النتيجة وطريقة الحساب والمقارنة بالفترة المماثلة؛ تُحجب النسبة عندما تكون مدخلاتها غير مكتملة.</p></div>
+          <div class="filter-row"><select aria-label="فترة النسب المالية" id="ratioPeriod" class="control"></select><select aria-label="عملة النسب المالية" id="ratioCurrency" class="control"></select><select aria-label="مجموعة النسب المالية" id="ratioGroup" class="control"><option value="all">كل المجموعات</option><option value="liquidity">السيولة</option><option value="profitability">الربحية</option><option value="leverage">المديونية</option><option value="efficiency">الكفاءة</option><option value="growth">النمو</option></select></div>
         </div>
+        <p id="ratioScope" class="muted" role="status"></p>
         <div id="ratioGrid" class="ratio-grid"></div>
       </section>
 
       <section class="view" id="view-comparisons">
         <div class="section-intro">
           <div><span class="eyebrow">تحليل متعدد الأبعاد</span><h2>المقارنات والترتيب</h2><p>قارن الفروع والعملاء ومراكز التكلفة والفترات حسب المقياس المختار.</p></div>
-          <div class="filter-row"><select aria-label="بُعد المقارنة" id="compareDimension" class="control"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option><option value="category">الفئة</option></select><select aria-label="مؤشر المقارنة" id="compareMetric" class="control"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">الربح</option><option value="budgetVariance">انحراف الموازنة</option><option value="value">إجمالي القيمة</option></select></div>
+          <div class="filter-row"><select aria-label="فترة المقارنة" id="comparePeriod" class="control"></select><select aria-label="عملة المقارنة" id="compareCurrency" class="control"></select><select aria-label="بُعد المقارنة" id="compareDimension" class="control"><option value="period">الفترة</option><option value="branch">الفرع</option><option value="costCenter">مركز التكلفة</option><option value="customer">العميل</option><option value="category">الفئة</option></select><select aria-label="مؤشر المقارنة" id="compareMetric" class="control"><option value="revenue">الإيرادات</option><option value="expenses">المصروفات</option><option value="profit">نتيجة الفترة</option><option value="budgetVariance">انحراف موازنة الإيرادات</option><option value="value">صافي التدفق النقدي</option></select></div>
         </div>
+        <p id="compareScope" class="muted" role="status"></p>
         <div class="content-grid two-one">
           <article class="panel"><div class="panel-head"><div><span class="eyebrow">المقارنة</span><h3 id="comparisonTitle">النتائج</h3></div></div><div class="chart-wrap"><canvas id="comparisonChart"></canvas></div></article>
-          <article class="panel"><div class="panel-head"><div><span class="eyebrow">الترتيب</span><h3>الأفضل والأعلى تأثيرًا</h3></div></div><div id="rankingList" class="ranking-list empty-state">لا توجد بيانات.</div></article>
+          <article class="panel"><div class="panel-head"><div><span class="eyebrow">الترتيب</span><h3>القيم المتاحة</h3></div></div><div id="rankingList" class="ranking-list empty-state">لا توجد بيانات.</div></article>
         </div>
         <article class="panel"><div class="panel-head"><div><span class="eyebrow">التفاصيل</span><h3>جدول المقارنة</h3></div></div><div class="table-wrap"><table><thead id="comparisonHead"></thead><tbody id="comparisonBody"></tbody></table></div></article>
       </section>

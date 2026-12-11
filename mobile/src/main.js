@@ -3,6 +3,7 @@ import './style.css';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
 import { analyzePeriod, buildExecutiveReport, previousComparablePeriod } from './executive-engine.js';
+import { compareScoped, ratioSnapshot, statementSnapshot, rowMoney } from './mobile-analysis.js';
 import { executiveModel, executiveCards, riskMarkup, executiveMarkup, importedAmount, budgetView, reportMarkup } from './executive-view.js';
 
 
@@ -53,22 +54,13 @@ const n = (v) => {
 const pct = (v, digits = 1) => Number.isFinite(v) ? `${v.toFixed(digits)}%` : '—';
 const ratioFmt = (v, digits = 2) => Number.isFinite(v) ? v.toFixed(digits) : '—';
 const uniq = (arr) => [...new Set(arr.filter(v => clean(v) !== ''))];
-const sum = (arr) => arr.reduce((a,b) => a + n(b), 0);
-const safeDiv = (a,b) => b ? a / b : NaN;
-const changePct = (current, previous) => previous ? ((current - previous) / Math.abs(previous)) * 100 : NaN;
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
 const escapeHtml = (s) => clean(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function currencyCode() {
-  return state.rows.find(r => r.currency)?.currency || 'SAR';
-}
-function money(v, compact = false) {
-  const code = currencyCode();
-  try {
-    return arabicNumberFormat({ style:'currency', currency:code, maximumFractionDigits:0, notation: compact ? 'compact' : 'standard' }).format(n(v));
-  } catch {
-    return `${arabicNumberFormat({maximumFractionDigits:0}).format(n(v))} ${code}`;
-  }
+function money(value,currency) {
+  if(!Number.isFinite(value))return '—';
+  const n=arabicNumberFormat({maximumFractionDigits:2}).format(value);
+  return escapeHtml(n + (currency?' '+currency:''));
 }
 function number(v) { return arabicNumberFormat({maximumFractionDigits:0}).format(n(v)); }
 function normalizePeriod(v) {
@@ -77,90 +69,22 @@ function normalizePeriod(v) {
   if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0,10);
   return clean(v).replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16));
 }
-function normalizeStatement(v, category = '') {
-  const t = keyText(`${v} ${category}`);
-  if (/دخل|ارباح|خسائر|income|profit|loss/.test(t)) return 'income';
-  if (/ميزاني|مركز مالي|balance|financial position/.test(t)) return 'balance';
-  if (/تدفق|cash flow|cashflow/.test(t)) return 'cashflow';
-  return clean(v) || 'غير مصنف';
+function normalizeStatement(value, category = '') {
+  // A known explicit statement always takes priority over an account/category.
+  const classify=text=>{
+    if (/^(?:balance|balance sheet|statement of financial position|financial position)$|ميزاني|مركز مالي/.test(text)) return 'balance';
+    if (/^(?:cashflow|cash flow|cash flows|statement of cash flows)$|تدفق/.test(text)) return 'cashflow';
+    if (/^(?:income|income statement|profit and loss|p l|statement of profit or loss)$|قائم.*الدخل|ارباح.*خسائر/.test(text)) return 'income';
+    return null;
+  };
+  return classify(keyText(value)) || (clean(value)?clean(value):classify(keyText(category))) || 'غير مصنف';
 }
 function statementLabel(v) {
   return ({income:'قائمة الدخل',balance:'المركز المالي',cashflow:'التدفقات النقدية'})[v] || v || 'غير مصنف';
 }
-function categoryKind(row) {
-  const t = keyText(`${row.category} ${row.item} ${row.statement}`);
-  if (/ايراد|مبيعات|دخل تشغيلي|revenue|sales|income/.test(t) && !/مصروف|تكلف|expense|cost/.test(t)) return 'revenue';
-  if (/مصروف|تكلف|رواتب|اجور|ايجار|expense|cost|salary|rent/.test(t)) return 'expense';
-  if (/اصل|اصول|asset|نقد|مخزون|ذمم مدينه/.test(t)) return 'asset';
-  if (/خصوم|التزام|liabilit|دائن/.test(t)) return 'liability';
-  if (/حقوق ملك|equity|راس المال/.test(t)) return 'equity';
-  return 'other';
-}
-function isRevenue(r){ return r.statement === 'income' && categoryKind(r) === 'revenue'; }
-function isExpense(r){ return r.statement === 'income' && categoryKind(r) === 'expense'; }
 function rowsFor(period = state.period){ return state.rows.filter(r => !period || r.period === period); }
-function itemValue(rows, patterns, kinds = []) {
-  const regs = patterns.map(p => p instanceof RegExp ? p : new RegExp(p,'i'));
-  const exactMatches = rows.filter(r => regs.some(rx => rx.test(keyText(r.item))));
-  if (exactMatches.length) return sum(exactMatches.map(r => r.value));
-  if (kinds.length) return sum(rows.filter(r => kinds.includes(categoryKind(r))).map(r => r.value));
-  return 0;
-}
 function periods() {
   return uniq(state.rows.map(r => r.period)).sort((a,b) => String(a).localeCompare(String(b),'ar',{numeric:true}));
-}
-function previousPeriod(period) {
-  const ps = periods(); const i = ps.indexOf(period); return i > 0 ? ps[i-1] : '';
-}
-function metrics(period) {
-  const rows = rowsFor(period);
-  const income = rows.filter(r => r.statement === 'income');
-  const balance = rows.filter(r => r.statement === 'balance');
-  const cashflow = rows.filter(r => r.statement === 'cashflow');
-  const revenue = sum(income.filter(isRevenue).map(r => r.value));
-  const expenses = sum(income.filter(isExpense).map(r => Math.abs(r.value)));
-  const profit = revenue - expenses;
-  const totalAssets = itemValue(balance,[/^اجمالي الاصول$/,/total assets/],['asset']);
-  const currentAssets = itemValue(balance,[/اجمالي الاصول المتداوله/,/current assets/]);
-  const inventory = itemValue(balance,[/مخزون/,/inventory/]);
-  const cash = itemValue(balance,[/نقديه|نقد وما في حكمه|cash/]);
-  const currentLiabilities = itemValue(balance,[/اجمالي الخصوم المتداوله|current liabilit/]);
-  const totalLiabilities = itemValue(balance,[/اجمالي الخصوم$|total liabilit/],['liability']);
-  const equity = itemValue(balance,[/حقوق الملكيه|equity/],['equity']);
-  const budgetRevenue = sum(income.filter(isRevenue).map(r => r.budget));
-  const budgetExpenses = sum(income.filter(isExpense).map(r => Math.abs(r.budget)));
-  const operatingCash = sum(cashflow.filter(r => /تشغيل|operat/.test(keyText(`${r.cashflowType} ${r.category}`))).map(r => r.value));
-  const investingCash = sum(cashflow.filter(r => /استثمار|invest/.test(keyText(`${r.cashflowType} ${r.category}`))).map(r => r.value));
-  const financingCash = sum(cashflow.filter(r => /تمويل|financ/.test(keyText(`${r.cashflowType} ${r.category}`))).map(r => r.value));
-  const netCashFlow = operatingCash + investingCash + financingCash;
-  return {period,revenue,expenses,profit,totalAssets,currentAssets,inventory,cash,currentLiabilities,totalLiabilities,equity,budgetRevenue,budgetExpenses,operatingCash,investingCash,financingCash,netCashFlow,rows};
-}
-
-function allRatios(period) {
-  const m = metrics(period); const prev = metrics(previousPeriod(period));
-  const margin = safeDiv(m.profit,m.revenue)*100;
-  const previousMargin = safeDiv(prev.profit,prev.revenue)*100;
-  const defs = [
-    {group:'liquidity',name:'نسبة التداول',value:safeDiv(m.currentAssets,m.currentLiabilities),previous:safeDiv(prev.currentAssets,prev.currentLiabilities),unit:'x',good:v=>v>=1.5,warn:v=>v>=1,desc:'قدرة الأصول المتداولة على تغطية الالتزامات القصيرة.'},
-    {group:'liquidity',name:'النسبة السريعة',value:safeDiv(m.currentAssets-m.inventory,m.currentLiabilities),previous:safeDiv(prev.currentAssets-prev.inventory,prev.currentLiabilities),unit:'x',good:v=>v>=1,warn:v=>v>=.7,desc:'السيولة المتاحة دون الاعتماد على بيع المخزون.'},
-    {group:'liquidity',name:'النسبة النقدية',value:safeDiv(m.cash,m.currentLiabilities),previous:safeDiv(prev.cash,prev.currentLiabilities),unit:'x',good:v=>v>=.5,warn:v=>v>=.2,desc:'مدى تغطية الالتزامات المتداولة بالنقد المتاح.'},
-    {group:'liquidity',name:'رأس المال العامل',value:m.currentAssets-m.currentLiabilities,previous:prev.currentAssets-prev.currentLiabilities,unit:'money',good:v=>v>0,warn:v=>v===0,desc:'الفائض المتاح لتمويل النشاط اليومي.'},
-    {group:'profitability',name:'هامش صافي الربح',value:margin,previous:previousMargin,unit:'%',good:v=>v>=15,warn:v=>v>=5,desc:'الربح المتبقي من كل وحدة إيراد بعد المصروفات.'},
-    {group:'profitability',name:'العائد على الأصول',value:safeDiv(m.profit,m.totalAssets)*100,previous:safeDiv(prev.profit,prev.totalAssets)*100,unit:'%',good:v=>v>=10,warn:v=>v>=3,desc:'كفاءة استخدام الأصول في توليد الأرباح.'},
-    {group:'profitability',name:'العائد على حقوق الملكية',value:safeDiv(m.profit,m.equity)*100,previous:safeDiv(prev.profit,prev.equity)*100,unit:'%',good:v=>v>=15,warn:v=>v>=5,desc:'العائد المحقق على أموال الملاك.'},
-    {group:'profitability',name:'نسبة المصروفات للإيرادات',value:safeDiv(m.expenses,m.revenue)*100,previous:safeDiv(prev.expenses,prev.revenue)*100,unit:'%',good:v=>v<=70,warn:v=>v<=90,desc:'مقدار الإيراد المستهلك في تغطية المصروفات.'},
-    {group:'leverage',name:'نسبة المديونية',value:safeDiv(m.totalLiabilities,m.totalAssets)*100,previous:safeDiv(prev.totalLiabilities,prev.totalAssets)*100,unit:'%',good:v=>v<=45,warn:v=>v<=65,desc:'نسبة الأصول الممولة من الخصوم.'},
-    {group:'leverage',name:'الدين إلى حقوق الملكية',value:safeDiv(m.totalLiabilities,m.equity),previous:safeDiv(prev.totalLiabilities,prev.equity),unit:'x',good:v=>v<=1,warn:v=>v<=2,desc:'مقارنة التزامات المنشأة بأموال الملاك.'},
-    {group:'leverage',name:'نسبة حقوق الملكية',value:safeDiv(m.equity,m.totalAssets)*100,previous:safeDiv(prev.equity,prev.totalAssets)*100,unit:'%',good:v=>v>=50,warn:v=>v>=30,desc:'مقدار الأصول الممولة من حقوق الملكية.'},
-    {group:'efficiency',name:'دوران الأصول',value:safeDiv(m.revenue,m.totalAssets),previous:safeDiv(prev.revenue,prev.totalAssets),unit:'x',good:v=>v>=1,warn:v=>v>=.5,desc:'قدرة الأصول على توليد الإيرادات.'},
-    {group:'efficiency',name:'استهلاك موازنة المصروفات',value:safeDiv(m.expenses,m.budgetExpenses)*100,previous:safeDiv(prev.expenses,prev.budgetExpenses)*100,unit:'%',good:v=>v<=100,warn:v=>v<=110,desc:'نسبة المصروف الفعلي إلى الموازنة المخصصة.'},
-    {group:'efficiency',name:'تحقق موازنة الإيرادات',value:safeDiv(m.revenue,m.budgetRevenue)*100,previous:safeDiv(prev.revenue,prev.budgetRevenue)*100,unit:'%',good:v=>v>=100,warn:v=>v>=90,desc:'نسبة الإيراد الفعلي إلى الإيراد المخطط.'},
-    {group:'growth',name:'نمو الإيرادات',value:changePct(m.revenue,prev.revenue),previous:NaN,unit:'%',good:v=>v>=10,warn:v=>v>=0,desc:'نسبة تغير الإيرادات عن الفترة السابقة.'},
-    {group:'growth',name:'نمو المصروفات',value:changePct(m.expenses,prev.expenses),previous:NaN,unit:'%',good:v=>v<=5,warn:v=>v<=15,desc:'نسبة تغير المصروفات عن الفترة السابقة.'},
-    {group:'growth',name:'نمو الأرباح',value:changePct(m.profit,prev.profit),previous:NaN,unit:'%',good:v=>v>=10,warn:v=>v>=0,desc:'نسبة تغير صافي الربح عن الفترة السابقة.'},
-    {group:'growth',name:'نمو النقدية',value:changePct(m.cash,prev.cash),previous:NaN,unit:'%',good:v=>v>=5,warn:v=>v>=0,desc:'تغير رصيد النقدية عن الفترة السابقة.'}
-  ];
-  return defs.map(d => ({...d,rating:!Number.isFinite(d.value)?'na':d.good(d.value)?'good':d.warn(d.value)?'warn':'bad'}));
 }
 
 function qualityCheck() {
@@ -169,23 +93,25 @@ function qualityCheck() {
   const seen = new Set();
   rows.forEach((r) => {
     if (!r.period || !r.item) missing++;
-    if (!Number.isFinite(r.value)) invalid++;
+    if (rowMoney(r,'value').value===null) invalid++;
     if (!['income','balance','cashflow'].includes(r.statement)) unclassified++;
-    const k = [r.period,r.statement,r.category,r.item,r.branch,r.costCenter,r.customer,r.value].map(keyText).join('|');
+    const k = [r.period,r.statement,r.category,r.item,r.branch,r.costCenter,r.customer,r.cashflowType,rowMoney(r,'value').value,rowMoney(r,'value').currency,rowMoney(r,'budget').value].map(keyText).join('|');
     if (seen.has(k)) duplicates++; else seen.add(k);
   });
   if (missing) issues.push({level:'error',title:`${missing} سجلًا يفتقد الفترة أو البند`,text:'هذه الحقول أساسية للتجميع الصحيح.',action:'استكمل الحقول أو احذف الصفوف غير الصالحة'});
-  if (invalid) issues.push({level:'error',title:`${invalid} قيمة مالية غير صالحة`,text:'تعذر تحويل بعض القيم إلى أرقام.',action:'راجع تنسيق الأرقام والفواصل'});
+  if (invalid) issues.push({level:'error',title:`${invalid} قيم مالية غير متاحة`,text:'توجد خلايا فارغة أو قيم تعذّر تفسيرها. لا تُحسب على أنها صفر.',action:'راجع تنسيق الأرقام والفواصل'});
   if (duplicates) issues.push({level:'warn',title:`${duplicates} سجلًا مكررًا محتملًا`,text:'قد يؤدي التكرار إلى تضخيم الإيرادات أو المصروفات.',action:'راجع المصدر قبل اعتماد التقرير'});
   if (unclassified) issues.push({level:'warn',title:`${unclassified} سجلًا بقائمة غير مصنفة`,text:'لم يتعرف التطبيق على نوع القائمة المالية.',action:'استخدم قائمة الدخل أو الميزانية أو التدفقات النقدية'});
-  const currencies = uniq(rows.map(r => r.currency));
+  const currencies = uniq(rows.map(r => rowMoney(r,'value').currency));
+  if(rows.some(r=>!rowMoney(r,'value').currency)) issues.push({level:'warn',title:'توجد حسابات بعملة غير مؤكدة',text:'تُعرض في المعاينة دون رمز عملة ولا تدخل المقارنات المؤكدة.',action:'حدّد عملة السجلات في المصدر'});
   if (currencies.length > 1) issues.push({level:'warn',title:`تم العثور على ${currencies.length} عملات`,text:`العملات: ${currencies.join('، ')}`,action:'وحّد العملة أو حلّل كل عملة بصورة منفصلة'});
   periods().forEach(p => {
-    const m = metrics(p);
-    if (m.totalAssets && (m.totalLiabilities || m.equity)) {
-      const diff = Math.abs(m.totalAssets - (m.totalLiabilities + m.equity));
-      const threshold = Math.max(1,Math.abs(m.totalAssets)*.01);
-      if (diff > threshold) issues.push({level:'error',title:`الميزانية غير متوازنة في ${p}`,text:`الفارق ${money(diff)} بين الأصول ومجموع الخصوم وحقوق الملكية.`,action:'راجع الإجماليات أو إشارات القيم'});
+    for(const currency of analyzePeriod(rows,p).currencies.filter(Boolean)){
+      const a=analyzePeriod(rows,p,{currency}), m=a.metrics;
+      if(a.warnings.includes('unbalanced')){
+        const diff=Math.abs(m.assets-m.liabilities-m.equity);
+        issues.push({level:'error',title:`المركز المالي غير متوازن: ${p} (${currency})`,text:`الفارق بين الأصول ومجموع الالتزامات وحقوق الملكية: ${money(diff,currency)}.`,action:'راجع الإجماليات وإشارات القيم'});
+      }
     }
     const types = new Set(rowsFor(p).map(r => r.statement));
     if (!types.has('income')) issues.push({level:'warn',title:`قائمة الدخل غير موجودة للفترة ${p}`,text:'لن يمكن حساب الربحية والنمو بدقة.',action:'استورد بيانات قائمة الدخل'});
@@ -197,31 +123,20 @@ function qualityCheck() {
   return {score,issues,missing,duplicates,invalid,unclassified,rows:rows.length,periods:periods().length};
 }
 
-function aggregate(rows, field, mode='value') {
-  const map = new Map();
-  rows.forEach(r => {
-    const label = clean(r[field]) || 'غير محدد';
-    const value = mode === 'absValue' ? Math.abs(r.value) : mode === 'budgetVariance' ? r.value-r.budget : r.value;
-    map.set(label,(map.get(label)||0)+value);
-  });
-  return [...map.entries()].map(([label,value])=>({label,value})).sort((a,b)=>Math.abs(b.value)-Math.abs(a.value));
-}
-
-
-
 function normalizeRows(rawRows) {
   if (!rawRows.length) return [];
   const headers = Object.keys(rawRows[0] || {});
   const map = {};
   for (const [field,aliases] of Object.entries(FIELD_ALIASES)) {
-    const found = headers.find(h => aliases.some(a => keyText(h) === keyText(a))) || headers.find(h => aliases.some(a => keyText(h).includes(keyText(a)) || keyText(a).includes(keyText(h))));
+    const found = headers.find(h => aliases.some(a => keyText(h) === keyText(a)));
     map[field] = found;
   }
   return rawRows.map((raw,index) => {
     const category = clean(raw[map.category]);
     const value = importedAmount(raw[map.value]);
     const budget = importedAmount(raw[map.budget]);
-    const currency = clean(raw[map.currency]);
+    const currency = clean(raw[map.currency]).toUpperCase();
+    const currencyProvided=/^[A-Z]{3}$/.test(currency);
     return {
       id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2,8)}`,
       period: normalizePeriod(raw[map.period]),
@@ -236,8 +151,8 @@ function normalizeRows(rawRows) {
       cashflowType: clean(raw[map.cashflowType]),
       budget: budget ?? 0,
       budgetProvided: budget !== null,
-      currency: currency || 'SAR',
-      currencyProvided: Boolean(currency)
+      currency,
+      currencyProvided
     };
   }).filter(r => r.period || r.item || r.value);
 }
@@ -266,7 +181,7 @@ function renderAll() {
 function populatePeriods() {
   const ps = periods();
   if (!state.period || !ps.includes(state.period)) state.period = ps.at(-1) || '';
-  ['globalPeriod','statementPeriod','ratioPeriod','insightPeriod'].forEach(id => {
+  ['globalPeriod','statementPeriod','ratioPeriod','comparePeriod','insightPeriod'].forEach(id => {
     const el=$(id); if(!el)return; const current=id==='globalPeriod'?state.period:(el.value||state.period);
     el.innerHTML = ps.length ? ps.map(p=>`<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('') : '<option value="">لا توجد فترات</option>';
     el.value = ps.includes(current)?current:(ps.at(-1)||'');
@@ -322,7 +237,7 @@ function renderImport() {
   $('importStats').innerHTML=[['السجلات',number(state.rows.length)],['الفترات',number(periods().length)],['جودة البيانات',`${q.score}%`]].map(([l,v])=>`<div class="mini-stat"><strong>${v}</strong><span>${l}</span></div>`).join('');
   const sample=state.rows.slice(-12); const fields=[['period','الفترة'],['statement','القائمة'],['category','الفئة'],['item','البند'],['value','القيمة'],['branch','الفرع'],['budget','الموازنة']];
   $('previewHead').innerHTML=`<tr>${fields.map(f=>`<th>${f[1]}</th>`).join('')}</tr>`;
-  $('previewBody').innerHTML=sample.length?sample.map(r=>`<tr>${fields.map(([k])=>`<td>${k==='value'||k==='budget'?money(r[k]):escapeHtml(k==='statement'?statementLabel(r[k]):r[k])}</td>`).join('')}</tr>`).join(''):'<tr><td colspan="7" class="empty-state">لا توجد بيانات.</td></tr>';
+  $('previewBody').innerHTML=sample.length?sample.map(r=>`<tr>${fields.map(([k])=>`<td>${k==='value'||k==='budget'?money(rowMoney(r,k).value,rowMoney(r,k).currency):escapeHtml(k==='statement'?statementLabel(r[k]):r[k])}</td>`).join('')}</tr>`).join(''):'<tr><td colspan="7" class="empty-state">لا توجد بيانات.</td></tr>';
 }
 function renderQuality() {
   const q=state.quality||qualityCheck();
@@ -335,57 +250,68 @@ function renderQuality() {
   $('qualityIssues').classList.toggle('empty-state',!q.issues.length); $('qualityIssues').innerHTML=q.issues.map(i=>`<div class="quality-item"><span class="quality-badge ${i.level}">${i.level==='error'?'خطأ':i.level==='warn'?'تنبيه':'سليم'}</span><div><strong>${escapeHtml(i.title)}</strong><p>${escapeHtml(i.text)}</p></div><span class="quality-action">${escapeHtml(i.action)}</span></div>`).join('')||'لا توجد بيانات لفحصها.';
 }
 
-function selectedStatementRows() {
-  const p=$('statementPeriod').value||state.period,t=$('statementType').value;
-  return rowsFor(p).filter(r=>r.statement===t);
+const scopeMessages={
+  'mixed-currency':'اختر عملة واحدة. لا تُجمع العملات المختلفة.',
+  'currency-unconfirmed':'عملة القائمة غير مؤكدة. حدّدها في ملف المصدر لإجراء المقارنة.',
+  'ambiguous-period':'توجد تسميات متعددة للفترة نفسها. وحّد التسميات قبل مقارنة الفترات.',
+  'unsupported-period':'مقارنة الفترات تتطلب سنة أو شهرًا أو ربعًا واضحًا.',
+  'no-data':'لا توجد بيانات كافية في هذا النطاق.'
+};
+const noRows=(cols,msg)=>`<tr><td colspan="${cols}" class="empty-state">${escapeHtml(msg)}</td></tr>`;
+function scopedCurrency(id,period){
+  const sel=$(id), retained=sel.value, options=analyzePeriod(state.rows,period).currencies.filter(Boolean).sort();
+  sel.replaceChildren(new Option('العملة تلقائيًا',''),...options.map(c=>new Option(c,c)));
+  if(options.includes(retained))sel.value=retained;
+  return sel.value;
 }
 function renderStatements() {
-  const p=$('statementPeriod').value||state.period,t=$('statementType').value,rows=selectedStatementRows(),prevP=previousPeriod(p),prevRows=state.rows.filter(r=>r.period===prevP&&r.statement===t);
-  const grouped=aggregate(rows,'item',t==='income'?'absValue':'value');
-  const prevMap=new Map(aggregate(prevRows,'item',t==='income'?'absValue':'value').map(x=>[x.label,x.value]));
-  const total=sum(grouped.map(x=>Math.abs(x.value)));
-  $('statementCards').innerHTML=[
-    kpiCard('إجمالي البنود',money(sum(grouped.map(x=>x.value))),NaN,statementLabel(t)),
-    kpiCard('عدد الحسابات',number(grouped.length),NaN,`الفترة ${p}`),
-    kpiCard('أكبر بند',grouped[0]?money(grouped[0].value):'—',NaN,grouped[0]?.label||'—'),
-    kpiCard('الفترة السابقة',prevP||'—',NaN,prevP?'متاحة للمقارنة':'غير متاحة')
-  ].join('');
-  const top=grouped.slice(0,10);
-  chart('vertical','verticalChart',{type:'bar',data:{labels:top.map(x=>x.label),datasets:[{data:top.map(x=>Math.abs(x.value)),backgroundColor:'#0e9384',borderRadius:8}]},options:{indexAxis:'y'}});
-  const horiz=top.map(x=>({label:x.label,value:changePct(x.value,prevMap.get(x.label)||0)}));
-  chart('horizontal','horizontalChart',{type:'bar',data:{labels:horiz.map(x=>x.label),datasets:[{data:horiz.map(x=>Number.isFinite(x.value)?x.value:0),backgroundColor:horiz.map(x=>x.value>=0?'#168a5b':'#c33d3d'),borderRadius:8}]},options:{indexAxis:'y'}});
-  $('statementHead').innerHTML='<tr><th>البند</th><th>الفترة الحالية</th><th>الفترة السابقة</th><th>التغير</th><th>نسبة التغير</th><th>النسبة من الإجمالي</th></tr>';
-  $('statementBody').innerHTML=grouped.length?grouped.map(x=>{const pv=prevMap.get(x.label)||0,d=x.value-pv,c=changePct(x.value,pv),share=total?Math.abs(x.value)/total*100:0;return `<tr><td>${escapeHtml(x.label)}</td><td>${money(x.value)}</td><td>${money(pv)}</td><td class="${d>=0?'good':'bad'}">${money(d)}</td><td>${pct(c)}</td><td>${pct(share)}</td></tr>`}).join(''):'<tr><td colspan="6" class="empty-state">لا توجد بيانات لهذه القائمة.</td></tr>';
+  const p=$('statementPeriod').value||state.period,t=$('statementType').value;
+  const result=statementSnapshot(state.rows,p,scopedCurrency('statementCurrency',p),t);
+  const c=result.currency, items=result.items;
+  $('statementScope').textContent=scopeMessages[result.status]||
+    (t==='cashflow'?'لا تُحسب نسبة رأسية موحّدة للتدفقات النقدية.':
+      'النسبة الرأسية إلى '+(t==='income'?'الإيرادات':'إجمالي الأصول')+'، وليس إلى مجموع البنود والتفاصيل.');
+  const largest=items.find(r=>Number.isFinite(r.value));
+  $('statementCards').innerHTML=result.status==='ok'?[
+    kpiCard('أساس النسبة الرأسية',money(result.denominator,c),NaN,statementLabel(t)),
+    kpiCard('عدد الحسابات',number(items.length),NaN,`الفترة ${p}`),
+    kpiCard('أكبر بند بالقيمة المطلقة',money(largest?.value,c),NaN,largest?.label||'—'),
+    kpiCard('الفترة المماثلة',escapeHtml(result.previous||'—'),NaN,result.previous?'الفترة المتتالية السابقة':'غير متاحة')
+  ].join(''):'';
+  const top=items.slice(0,10);
+  const graph=(id,key,color)=>chart(id,id+'Chart',{type:'bar',data:{labels:top.map(x=>x.label),datasets:[{label:'%',data:top.map(x=>x[key]),backgroundColor:color,borderRadius:8}]},options:{indexAxis:'y'}});
+  graph('vertical','vertical','#0e9384');graph('horizontal','percent',top.map(x=>x.percent>=0?'#168a5b':'#c33d3d'));
+  $('statementHead').innerHTML='<tr><th>البند</th><th>الحالي</th><th>السابق</th><th>التغير</th><th>نسبة التغير</th><th>النسبة الرأسية</th></tr>';
+  $('statementBody').innerHTML=items.length?items.map(x=>`<tr><td>${escapeHtml(x.label)}</td><td>${money(x.value,c)}</td><td>${money(x.previous,c)}</td><td>${money(x.change,c)}</td><td>${pct(x.percent)}</td><td>${pct(x.vertical)}</td></tr>`).join(''):noRows(6,scopeMessages[result.status]||'لا توجد بيانات لهذه القائمة.');
 }
 
 function groupLabel(group){return ({liquidity:'السيولة',profitability:'الربحية',leverage:'المديونية',efficiency:'الكفاءة',growth:'النمو'})[group]||group;}
-function ratioDisplay(r){return r.unit==='money'?money(r.value):r.unit==='%'?pct(r.value):`${ratioFmt(r.value)}×`;}
+function ratioDisplay(value,unit,currency){return !Number.isFinite(value)?'—':unit==='money'?money(value,currency):unit==='%'?pct(value):`${ratioFmt(value)}×`;}
 function renderRatios() {
   const p=$('ratioPeriod').value||state.period,g=$('ratioGroup').value||'all';
-  const ratios=allRatios(p).filter(r=>g==='all'||r.group===g);
-  $('ratioGrid').innerHTML=ratios.map(r=>{const ch=changePct(r.value,r.previous);const width=!Number.isFinite(r.value)?0:clamp(Math.abs(r.value),0,r.unit==='%'?100:3)/(r.unit==='%'?1:3)*100;return `<article class="ratio-card"><div class="ratio-top"><span class="ratio-group">${groupLabel(r.group)}</span><span class="ratio-rating ${r.rating}">${r.rating==='good'?'جيد':r.rating==='warn'?'متابعة':r.rating==='bad'?'خطر':'غير متاح'}</span></div><h3>${r.name}</h3><div class="ratio-number">${ratioDisplay(r)}</div><div class="ratio-meta"><span>السابق: ${Number.isFinite(r.previous)?ratioDisplay({...r,value:r.previous}):'—'}</span><span class="delta ${ch>=0?'up':'down'}">${Number.isFinite(ch)?pct(ch):'—'}</span></div><div class="ratio-track"><i style="width:${width}%"></i></div><p>${r.desc}</p></article>`}).join('')||'<div class="empty-state">لا توجد بيانات كافية لحساب النسب.</div>';
+  const model=ratioSnapshot(state.rows,p,scopedCurrency('ratioCurrency',p));
+  const ratios=model.items.filter(r=>g==='all'||r.group===g);
+  $('ratioScope').textContent=scopeMessages[model.status]||'التغير في النسب المئوية يُعرض بالنقاط المئوية. لا تستخدم حدودًا عامة للحكم على الأداء.';
+  $('ratioGrid').innerHTML=ratios.map(r=>{
+    const f=value=>ratioDisplay(value,r.unit,model.currency);
+    const delta=Number.isFinite(r.change)&&r.unit==='%'?`${r.change.toFixed(1)} نقطة مئوية`:f(r.change);
+    return `<article class="ratio-card"><div class="ratio-top"><span class="ratio-group">${groupLabel(r.group)}</span><span class="ratio-rating ${Number.isFinite(r.value)?'na':'warn'}">${Number.isFinite(r.value)?'قابل للحساب':'غير متاح'}</span></div><h3>${r.name}</h3><div class="ratio-number">${f(r.value)}</div><div class="ratio-meta"><span>السابق: ${f(r.previous)}</span><span class="delta">${delta}</span></div><p>${r.desc}</p></article>`;
+  }).join('')||'<div class="empty-state">لا توجد بيانات كافية لحساب النسب.</div>';
 }
 
-function comparisonData() {
-  const dim=$('compareDimension').value,metric=$('compareMetric').value;
-  let source=state.rows,mode='value';
-  if(metric==='revenue') source=source.filter(isRevenue);
-  else if(metric==='expenses'){source=source.filter(isExpense);mode='absValue';}
-  else if(metric==='profit') {
-    const labels=uniq(source.map(r=>clean(r[dim])||'غير محدد'));
-    return labels.map(label=>{const subset=source.filter(r=>(clean(r[dim])||'غير محدد')===label);return {label,value:sum(subset.filter(isRevenue).map(r=>r.value))-sum(subset.filter(isExpense).map(r=>Math.abs(r.value)))}}).sort((a,b)=>b.value-a.value);
-  } else if(metric==='budgetVariance') mode='budgetVariance';
-  return aggregate(source,dim,mode);
-}
 function renderComparisons() {
-  const data=comparisonData(),metricLabel=$('compareMetric').selectedOptions[0]?.text||'',dimLabel=$('compareDimension').selectedOptions[0]?.text||'';
+  const p=$('comparePeriod').value||state.period,dim=$('compareDimension').value,metric=$('compareMetric').value;
+  const model=compareScoped(state.rows,p,scopedCurrency('compareCurrency',p),dim,metric), data=model.items;
+  const metricLabel=$('compareMetric').selectedOptions[0]?.text||'', dimLabel=$('compareDimension').selectedOptions[0]?.text||'';
+  const message=scopeMessages[model.status]||'لا توجد قيم متاحة للمقياس المحدد.';
+  $('compareScope').textContent=scopeMessages[model.status]||(dim==='period'?'نفس العملة وطول الفترة حتى التاريخ المختار، وتُستبعد الفترات غير المتجانسة.':'تُعرض المجموعات القابلة للحساب في الفترة والعملة المختارتين؛ قد لا تشمل كامل أرقام المنشأة.');
   $('comparisonTitle').textContent=`${metricLabel} حسب ${dimLabel}`;
   chart('comparison','comparisonChart',{type:'bar',data:{labels:data.slice(0,12).map(x=>x.label),datasets:[{data:data.slice(0,12).map(x=>x.value),backgroundColor:data.slice(0,12).map(x=>x.value>=0?'#0e9384':'#c33d3d'),borderRadius:9}]}});
-  const total=sum(data.map(x=>Math.abs(x.value)));
-  $('rankingList').classList.toggle('empty-state',!data.length); $('rankingList').innerHTML=data.slice(0,8).map((x,i)=>`<div class="rank-item"><span class="rank-index">${i+1}</span><div><strong>${escapeHtml(x.label)}</strong><small>${pct(total?Math.abs(x.value)/total*100:0)} من الإجمالي</small></div><span class="rank-value">${money(x.value)}</span></div>`).join('')||'لا توجد بيانات.';
-  $('comparisonHead').innerHTML='<tr><th>الترتيب</th><th>العنصر</th><th>القيمة</th><th>الحصة</th><th>مقارنة بالمتوسط</th></tr>';
-  const avg=data.length?sum(data.map(x=>x.value))/data.length:0;
-  $('comparisonBody').innerHTML=data.length?data.map((x,i)=>`<tr><td>${i+1}</td><td>${escapeHtml(x.label)}</td><td>${money(x.value)}</td><td>${pct(total?Math.abs(x.value)/total*100:0)}</td><td>${pct(changePct(x.value,avg))}</td></tr>`).join(''):'<tr><td colspan="5" class="empty-state">لا توجد بيانات.</td></tr>';
+  const ranked=dim==='period'?data.slice(-8).reverse():data.slice(0,8);
+  $('rankingList').classList.toggle('empty-state',!data.length);
+  $('rankingList').innerHTML=ranked.map((x,i)=>`<div class="rank-item"><span class="rank-index">${i+1}</span><div><strong>${escapeHtml(x.label)}</strong></div><span class="rank-value">${money(x.value,model.currency)}</span></div>`).join('')||escapeHtml(message);
+  $('comparisonHead').innerHTML='<tr><th>العنصر</th><th>القيمة</th></tr>';
+  $('comparisonBody').innerHTML=data.length?data.map(x=>`<tr><td>${escapeHtml(x.label)}</td><td>${money(x.value,model.currency)}</td></tr>`).join(''):noRows(2,message);
 }
 
 function renderInsights() {
@@ -523,10 +449,10 @@ function bindEvents() {
   $('dropZone').addEventListener('drop',e=>importFiles([...e.dataTransfer.files]));
   $('loadSampleBtn').addEventListener('click',loadSample);
   $('clearDataBtn').addEventListener('click',async()=>{if(!confirm('سيتم حذف جميع البيانات المحفوظة داخل التطبيق. هل تريد المتابعة؟'))return;state.rows=[];state.period='';state.sourceFiles=[];await saveState();renderAll();showToast('تم حذف البيانات');});
-  $('globalPeriod').addEventListener('change',e=>{state.period=e.target.value;['statementPeriod','ratioPeriod','insightPeriod'].forEach(id=>$(id).value=state.period);saveState();renderAll();});
-  $('statementPeriod').addEventListener('change',renderStatements);$('statementType').addEventListener('change',renderStatements);
-  $('ratioPeriod').addEventListener('change',renderRatios);$('ratioGroup').addEventListener('change',renderRatios);
-  $('compareDimension').addEventListener('change',renderComparisons);$('compareMetric').addEventListener('change',renderComparisons);
+  $('globalPeriod').addEventListener('change',e=>{state.period=e.target.value;['statementPeriod','ratioPeriod','comparePeriod','insightPeriod'].forEach(id=>$(id).value=state.period);saveState();renderAll();});
+  ['statementPeriod','statementCurrency','statementType'].forEach(id=>$(id).addEventListener('change',renderStatements));
+  ['ratioPeriod','ratioCurrency','ratioGroup'].forEach(id=>$(id).addEventListener('change',renderRatios));
+  ['comparePeriod','compareCurrency','compareDimension','compareMetric'].forEach(id=>$(id).addEventListener('change',renderComparisons));
   ['insightPeriod','executivePrevious','executiveCurrency'].forEach(id=>$(id).addEventListener('change',renderInsights));$('runQualityBtn').addEventListener('click',()=>{state.quality=qualityCheck();renderQuality();showToast('اكتمل فحص جودة البيانات');});
   $('reportCompany').addEventListener('input',renderReport);
   $('reportCurrency').addEventListener('change',renderReport);

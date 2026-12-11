@@ -1,0 +1,62 @@
+name: Build Analis Scientific Review APK
+
+on:
+  push:
+    branches:
+      - review/android-scientific-dec11
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Test scientific calculations, then build
+        run: |
+          npm install --no-audit --no-fund
+          node --test ../test/*.test.js
+          npm run build
+      - name: Generate the side-by-side Android test application
+        run: |
+          node -e "const fs=require('node:fs');const path='capacitor.config.json';const config=JSON.parse(fs.readFileSync(path,'utf8'));config.appId='com.aljwaal.financialanalysis.scientificreview';config.appName='المحلل المالي | اختبار';fs.writeFileSync(path,JSON.stringify(config,null,2));"
+          npx cap add android
+          npx cap sync android
+      - name: Assemble debug APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Verify package identity, signer and checksum
+        run: |
+          set -euo pipefail
+          mkdir -p review-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk review-apk/Analis-Scientific-Review.apk
+          tools_dir="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner -printf '%h\n' | sort -V | tail -1)"
+          test -x "$tools_dir/apksigner" && test -x "$tools_dir/aapt"
+          cd review-apk
+          "$tools_dir/apksigner" verify --verbose --print-certs Analis-Scientific-Review.apk > APK-SIGNER.txt
+          "$tools_dir/aapt" dump badging Analis-Scientific-Review.apk > APK-BADGING.txt
+          grep -F "package: name='com.aljwaal.financialanalysis.scientificreview'" APK-BADGING.txt
+          sha256sum Analis-Scientific-Review.apk > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+          cat SHA256SUMS.txt APK-SIGNER.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: analis-android-scientific-review-apk
+          path: mobile/review-apk/
+          if-no-files-found: error
+          retention-days: 30

@@ -73,7 +73,7 @@ function selected(rows) {
   return minimum.length === 1 ? groups.get(minimum[0]) : null;
 }
 
-function readRows(rows, field = 'value', sameConcept = false) {
+export function readRows(rows, field = 'value', sameConcept = false) {
   const picked = selected(rows);
   if (!picked?.length) return null;
   const grouped = new Map();
@@ -247,7 +247,7 @@ export function analyzePeriod(rows, period, {currency} = {}) {
     detail:{revenue:grouped(rev.detail,'item'),expenses:grouped(exp.detail,'item',true)}};
 }
 
-function periodRank(period) {
+export function periodRank(period) {
   const m = /^(\d{4})(?:-(0[1-9]|1[0-2])|-?Q([1-4]))?$/i.exec(String(period));
   if (!m) return null;
   if (m[2]) return {frequency:'month',index:Number(m[1])*12+Number(m[2])-1};
