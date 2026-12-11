@@ -57,3 +57,93 @@ export function writeCsv(rows){
  };
  return '\ufeff'+[columns.join(','),...rows.map(r=>columns.map(k=>field(r[k+'Provided']===false?'':r[k],k)).join(','))].join('\r\n');
 }
+
+export const isRevenue=r=>/إيراد|revenue|sales/i.test(r.category+' '+r.statement);
+export const isExpense=r=>/مصروف|تكلفة|expense|cost/i.test(r.category+' '+r.statement);
+const quantified=(list,transform)=>list.length?list.reduce((sum,row)=>sum+transform(row.value),0):null;
+const validValues=rows=>rows.filter(r=>Number.isFinite(r.value));
+export function classifiedCash(rows,expense=isExpense){
+ const flows={operating:[],investing:[],financing:[]};
+ for(const row of validValues(rows)){
+  const tag=String(row.cashflow??'').trim();
+  if(/^(?:تشغيلي(?:ة)?|operating)$/i.test(tag))flows.operating.push(expense(row)?-Math.abs(row.value):row.value);
+  else if(/^(?:استثماري(?:ة)?|investing)$/i.test(tag))flows.investing.push(row.value);
+  else if(/^(?:تمويلي(?:ة)?|financing)$/i.test(tag))flows.financing.push(row.value);
+ }
+ const [operating,investing,financing]=Object.values(flows).map(values=>values.length?values.reduce((a,b)=>a+b,0):null);
+ const available=[operating,investing,financing].filter(v=>v!==null);
+ return {operating,investing,financing,net:available.length?available.reduce((a,b)=>a+b,0):null};
+}
+export function financialRatios(rows){
+ rows=validValues(rows);
+ const norm=text=>String(text??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+ const exact=(...names)=>{
+  const candidates=rows.filter(row=>names.includes(norm(row.item)));
+  // Duplicate totals may represent a consolidated row plus branches. Do not select or add arbitrarily.
+  return candidates.length===1?candidates[0].value:null;
+ };
+ const ca=exact('إجمالي الأصول المتداولة','اجمالي الأصول المتداولة','current assets','total current assets');
+ const inv=exact('المخزون','inventory'),cash=exact('النقدية','النقد','cash','cash and cash equivalents','النقد وما في حكمه');
+ const cl=exact('إجمالي الخصوم المتداولة','اجمالي الخصوم المتداولة','current liabilities','total current liabilities');
+ const ta=exact('إجمالي الأصول','اجمالي الأصول','total assets');
+ const tl=exact('إجمالي الخصوم','اجمالي الخصوم','total liabilities');
+ const eq=exact('حقوق الملكية','إجمالي حقوق الملكية','equity','total equity');
+ const interest=exact('مصروف الفوائد','interest expense');
+ const cost=exact('تكلفة المبيعات','تكلفة البضاعة المباعة','cost of sales','cost of goods sold','cogs');
+ const rev=quantified(rows.filter(isRevenue),Math.abs),exp=quantified(rows.filter(isExpense),Math.abs);
+ const use=(a,b,f)=>a===null||b===null?null:f(a,b);
+ const add=(a,b)=>use(a,b,(x,y)=>x+y), subtract=(a,b)=>use(a,b,(x,y)=>x-y);
+ const abs=v=>v===null?null:Math.abs(v);
+ const divide=(a,b,scale=1)=>use(a,b,(x,y)=>y===0?null:x/y*scale);
+ const op=classifiedCash(rows).operating,profit=subtract(rev,exp),wc=subtract(ca,cl);
+ const annual=rows.length&&rows.every(row=>/^\d{4}$/.test(String(row.period)));
+ return [
+  ['رأس المال العامل',wc,'السيولة','قيمة'],
+  ['نسبة التداول',divide(ca,cl),'السيولة','مرة'],
+  ['النسبة السريعة',divide(subtract(ca,inv),cl),'السيولة','مرة'],
+  ['نسبة النقدية',divide(cash,cl),'السيولة','مرة'],
+  ['هامش نتيجة الفترة',divide(profit,rev,100),'الربحية','%'],
+  ['العائد على الأصول (رصيد الفترة)',divide(profit,ta,100),'الربحية','%'],
+  ['العائد على حقوق الملكية (رصيد الفترة)',divide(profit,eq,100),'الربحية','%'],
+  ['نتيجة الفترة إلى الخصوم وحقوق الملكية',divide(profit,add(eq,tl),100),'الهيكل','%'],
+  ['دوران الأصول (رصيد الفترة)',divide(rev,ta),'النشاط','مرة'],
+  ['دوران رأس المال العامل (رصيد الفترة)',divide(rev,wc),'النشاط','مرة'],
+  ['دوران المخزون (رصيد الفترة)',divide(abs(cost),inv),'النشاط','مرة'],
+  ['أيام المخزون (تقدير سنوي)',annual?divide(inv,abs(cost),365):null,'النشاط','يوم'],
+  ['الخصوم إلى الأصول',divide(tl,ta,100),'المديونية','%'],
+  ['الخصوم إلى حقوق الملكية',divide(tl,eq),'المديونية','مرة'],
+  ['نسبة الملكية',divide(eq,ta,100),'المديونية','%'],
+  ['تغطية الفوائد',divide(exact('الربح قبل الفوائد والضرائب','ebit'),abs(interest)),'المديونية','مرة'],
+  ['التدفق التشغيلي إلى الخصوم المتداولة',divide(op,cl),'التدفقات','مرة'],
+  ['التدفق التشغيلي للأصول',divide(op,ta,100),'التدفقات','%'],
+  ['جودة الأرباح',divide(op,profit),'التدفقات','مرة'],
+  ['هامش التدفق التشغيلي',divide(op,rev,100),'التدفقات','%'],
+  ['المصروفات إلى الإيرادات',divide(exp,rev,100),'الكفاءة','%'],
+  ['الأصول المتداولة إلى الأصول',divide(ca,ta,100),'الهيكل','%'],
+  ['الخصوم المتداولة إلى الخصوم',divide(cl,tl,100),'الهيكل','%'],
+  ['صافي الأصول',subtract(ta,tl),'الهيكل','قيمة']
+ ];
+}
+
+const backupFormat='Analis-finance-backup';
+export const writeFinanceBackup=(rows,source)=>JSON.stringify({format:backupFormat,version:1,source:source==='sample'?'sample':'personal',rows},null,2);
+export function readFinanceBackup(text){
+ const value=JSON.parse(text.replace(/^\ufeff/,''));
+ const legacy=Array.isArray(value);
+ if(!legacy&&(value?.format!==backupFormat||value.version!==1||!['sample','personal'].includes(value.source)))throw new Error('Unsupported backup');
+ const records=legacy?value:value.rows;
+ if(!Array.isArray(records)||!records.length)throw new Error('Empty backup');
+ const textFields=columns.filter(key=>!['value','budget'].includes(key));
+ const rows=records.map(record=>{
+  if(!record||typeof record!=='object'||Array.isArray(record)||!Number.isFinite(record.value)||
+     typeof record.period!=='string'||!record.period.trim()||typeof record.item!=='string'||!record.item.trim()||
+     textFields.some(key=>record[key]!=null&&typeof record[key]!=='string')||
+     (record.budget!=null&&!Number.isFinite(record.budget))||
+     (record.budgetProvided!==undefined&&typeof record.budgetProvided!=='boolean')||
+     (record.budgetProvided===true&&!Number.isFinite(record.budget)))throw new Error('Invalid entry');
+  const budgetProvided=record.budgetProvided??Number.isFinite(record.budget);
+  return {...Object.fromEntries(textFields.map(key=>[key,record[key]??''])),
+   value:record.value,budget:budgetProvided?record.budget:null,budgetProvided};
+ });
+ return {rows,source:legacy?'personal':value.source};
+}
