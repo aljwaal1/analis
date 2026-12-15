@@ -131,6 +131,7 @@ function normalizeRows(rawRows) {
     const found = headers.find(h => aliases.some(a => keyText(h) === keyText(a)));
     map[field] = found;
   }
+  if (['period','item','value'].some(field=>!map[field])) return [];
   return rawRows.map((raw,index) => {
     const category = clean(raw[map.category]);
     const value = importedAmount(raw[map.value]);
@@ -350,9 +351,11 @@ async function importFiles(files) {
   if (!files?.length) return;
   $('importProgress').classList.remove('hidden'); $('progressBar').style.width='12%'; $('progressText').textContent='جاري قراءة الملفات…';
   const imported=[]; const names=[];
+  let skippedSheets=0;
   try {
     for (let i=0;i<files.length;i++) {
-      const f=files[i],buf=await f.arrayBuffer(); names.push(f.name);
+      const f=files[i],buf=await f.arrayBuffer();
+      const countBefore=imported.length;
       $('progressBar').style.width=`${20+Math.round((i/files.length)*55)}%`; $('progressText').textContent=`تحليل ${f.name}…`;
       const csv=/\.csv$/i.test(f.name);
       const bytes=new Uint8Array(buf);
@@ -360,11 +363,23 @@ async function importFiles(files) {
         : bytes[0]===0xfe && bytes[1]===0xff ? 'utf-16be' : 'utf-8';
       const source=csv?new TextDecoder(encoding,{fatal:true}).decode(bytes):buf;
       const wb=XLSX.read(source,csv?{type:'string',raw:true}:{type:'array',cellDates:true});
-      wb.SheetNames.forEach(name=>{const raw=XLSX.utils.sheet_to_json(wb.Sheets[name],{defval:'',raw:true}); imported.push(...normalizeRows(raw));});
+      wb.SheetNames.forEach(name=>{
+        const raw=XLSX.utils.sheet_to_json(wb.Sheets[name],{defval:'',raw:true});
+        const rows=normalizeRows(raw);
+        if (!rows.some(r=>r.period && r.item && r.valueProvided)) {skippedSheets++; return;}
+        imported.push(...rows);
+      });
+      if (imported.length>countBefore) names.push(f.name);
+    }
+    if (!imported.length) {
+      $('progressText').textContent='لم تُضَف بيانات: يلزم عمود الفترة والبند والقيمة، وصف واحد صالح على الأقل.';
+      showToast('لم تُضَف بيانات؛ السجل الحالي لم يتغيّر.');
+      setTimeout(()=>$('importProgress').classList.add('hidden'),4500);
+      return;
     }
     state.rows=[...state.rows,...imported]; state.sourceFiles=[...state.sourceFiles,...names]; state.lastImportAt=new Date().toISOString();
     state.quality=qualityCheck(); await saveState();
-    $('progressBar').style.width='100%'; $('progressText').textContent=`تم استيراد ${number(imported.length)} سجل بنجاح.`; showToast(`تم استيراد ${number(imported.length)} سجل`); renderAll(); switchView('dashboard');
+    $('progressBar').style.width='100%'; $('progressText').textContent=`تم استيراد ${number(imported.length)} سجل بنجاح.`; showToast(`تم استيراد ${number(imported.length)} سجل${skippedSheets?`؛ أوراق غير صالحة أو فارغة: ${number(skippedSheets)}`:''}`); renderAll(); switchView('dashboard');
   } catch(err) { console.error(err); $('progressText').textContent='تعذر قراءة الملف. تأكد من تنسيق الأعمدة.'; showToast('حدث خطأ أثناء الاستيراد'); }
   setTimeout(()=>$('importProgress').classList.add('hidden'),1800);
 }
