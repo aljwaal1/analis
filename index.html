@@ -32,7 +32,7 @@
 <p id="cmpScope" class="hint" role="status"></p><button id="cmpExport" class="btn soft noprint" type="button" disabled>تنزيل جدول المقارنة CSV</button></div>
 <div class="panel"><div class="chart" aria-hidden="true"><canvas id="cChart"></canvas></div><div class="table" role="region" aria-label="بيانات المقارنة" tabindex="0"><table><thead id="cHead"></thead><tbody id="cBody"></tbody></table></div></div></section>
 <section id="cashflow" class="page"><div class="head"><div><h2>التدفقات النقدية</h2><p>البطاقات للفترة المختارة. الصافي يشمل التدفقات المصنّفة فقط؛ سجّل المدفوعات الاستثمارية والتمويلية بالسالب.</p></div></div><div id="cfKpis" class="cards"></div><div class="panel"><div class="chart"><canvas id="cfChart"></canvas></div><div class="table"><table><thead id="cfHead"></thead><tbody id="cfBody"></tbody></table></div></div></section>
-<section id="reports" class="page"><div class="head"><div><h2>التقارير والتصدير</h2><p>التقرير وملف CSV للفترة والعملة المحددتين. نسخة JSON تشمل جميع البيانات ويمكن استعادتها محليًا.</p></div></div><div class="row noprint" style="margin-bottom:12px"><button id="print" class="btn primary">طباعة / حفظ PDF</button><button id="csv" class="btn soft">CSV للفترة والعملة</button><button id="json" class="btn soft">حفظ نسخة احتياطية JSON</button><button id="restore" class="btn soft">استعادة نسخة JSON</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p id="backupStatus" class="status noprint" role="status">النسخ والاستعادة على الجهاز، دون رفع الملفات.</p><div class="panel"><div id="report" class="report"></div></div></section>
+<section id="reports" class="page"><div class="head"><div><h2>التقارير والتصدير</h2><p>التقرير وملف CSV للفترة والعملة المحددتين. نسخة JSON تشمل جميع البيانات ويمكن استعادتها محليًا.</p></div></div><div class="row noprint" style="margin-bottom:12px"><button id="print" class="btn primary">طباعة / حفظ PDF</button><button id="csv" class="btn soft">CSV للفترة والعملة</button><button id="shareCsv" class="btn soft">مشاركة CSV للفترة والعملة</button><button id="json" class="btn soft">حفظ نسخة احتياطية JSON</button><button id="restore" class="btn soft">استعادة نسخة JSON</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p id="backupStatus" class="status noprint" role="status">النسخ والاستعادة على الجهاز، دون رفع الملفات.</p><div class="panel"><div id="report" class="report"></div></div></section>
 </main></div>
 <div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p>
 <section id="importIssues" class="import-issues hidden" aria-labelledby="importIssuesHeading">
@@ -364,6 +364,25 @@ function download(name,text,type){
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type}));
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+async function shareExportFile(data,name,type,downloadFallback,feedback){
+ const file=new File([data],name,{type});
+ const payload={files:[file]};
+ try{
+  if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare(payload)){
+   await navigator.share(payload);feedback('تم فتح المشاركة للملف.');return;
+  }
+ }catch(error){
+  if(error.name==='AbortError'){feedback('أُلغيت المشاركة. لم تتغير البيانات.');return;}
+  feedback('تعذّرت المشاركة. استخدم زر التنزيل.');return;
+ }
+ downloadFallback(name,data,type);feedback('المشاركة غير متاحة؛ بدأ تنزيل الملف.');
+}
+$('shareCsv').onclick=()=>{
+ const period=$('dashPeriod').value;
+ const selected=period?rows.filter(r=>String(r.period)===period):[];
+ if(!selected.length){toast('اختر فترة وعملة تحتويان على بيانات أولًا.');return;}
+ return shareExportFile(writeCsv(selected),'financial-'+period.replace(/[^a-zA-Z0-9_-]/g,'_')+'.csv','text/csv',download,toast);
+};
 $('csv').onclick=()=>{
  const period=$('dashPeriod').value;
  if(period)download('financial-'+period.replace(/[^a-zA-Z0-9_-]/g,'_')+'.csv',writeCsv(rows.filter(r=>String(r.period)===period)),'text/csv;charset=utf-8');
