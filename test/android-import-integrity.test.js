@@ -25,3 +25,12 @@ test('Android gives no false success for an unsupported workbook and reports ign
  await c.importFiles([f('cover.xlsx',1)]);assert.equal(c.state.rows.length,1);assert.match(toasts.at(-1),/لم تُضَف/);
  await c.importFiles([f('accounts.xlsx',2)]);assert.equal(c.state.rows.length,2);assert.equal(c.state.rows[1].valueProvided,true);assert.equal(c.state.sourceFiles.at(-1),'accounts.xlsx');assert.match(toasts.at(-1),/أوراق غير صالحة أو فارغة: 1/);
 });
+test('Android retains the prior rows and source files if durable storage fails',async()=>{
+ const c=scope(), e={style:{},classList:{add(){},remove(){}}}, toasts=[];
+ const current={rows:[{id:'persisted'}],sourceFiles:['existing'],lastImportAt:'before',quality:'prior'};
+ Object.assign(c,{TextDecoder,state:{...current},$:()=>e,showToast:s=>toasts.push(s),setTimeout:()=>0,number:String,qualityCheck:()=>null,saveState:async()=>{throw new Error('offline store failed');},renderAll:()=>assert.fail('must not render failed import'),switchView:()=>assert.fail('must not navigate on failure'),XLSX:{read:()=>({SheetNames:['data'],Sheets:{data:[{Year:2025,Account:'Sales',Amount:9}]}}),utils:{sheet_to_json:x=>x}}});
+ vm.runInContext(source.slice(source.indexOf('async function importFiles'),source.indexOf('async function loadSample')),c);
+ await c.importFiles([{name:'new.xlsx',arrayBuffer:async()=>Uint8Array.of(4).buffer}]);
+ assert.deepEqual(c.state,current);
+ assert.match(toasts.at(-1),/لم تُحفظ/);
+});

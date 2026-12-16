@@ -377,8 +377,18 @@ async function importFiles(files) {
       setTimeout(()=>$('importProgress').classList.add('hidden'),4500);
       return;
     }
-    state.rows=[...state.rows,...imported]; state.sourceFiles=[...state.sourceFiles,...names]; state.lastImportAt=new Date().toISOString();
-    state.quality=qualityCheck(); await saveState();
+    const next={rows:[...state.rows,...imported],period:state.period,sourceFiles:[...state.sourceFiles,...names],lastImportAt:new Date().toISOString()};
+    try {
+      await saveState(next,{strict:true});
+    } catch (error) {
+      console.error(error);
+      $('progressText').textContent='لم تُحفظ البيانات المستوردة؛ السجل الحالي لم يتغيّر.';
+      showToast('لم تُحفظ البيانات المستوردة.');
+      setTimeout(()=>$('importProgress').classList.add('hidden'),4500);
+      return;
+    }
+    Object.assign(state,next);
+    state.quality=qualityCheck();
     $('progressBar').style.width='100%'; $('progressText').textContent=`تم استيراد ${number(imported.length)} سجل بنجاح.`; showToast(`تم استيراد ${number(imported.length)} سجل${skippedSheets?`؛ أوراق غير صالحة أو فارغة: ${number(skippedSheets)}`:''}`); renderAll(); switchView('dashboard');
   } catch(err) { console.error(err); $('progressText').textContent='تعذر قراءة الملف. تأكد من تنسيق الأعمدة.'; showToast('حدث خطأ أثناء الاستيراد'); }
   setTimeout(()=>$('importProgress').classList.add('hidden'),1800);
@@ -436,7 +446,26 @@ function showToast(text){const el=$('toast');el.textContent=text;clearTimeout(sh
 
 const DB_NAME='financial-analysis-mobile',STORE='app';
 function openDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,1);req.onupgradeneeded=()=>req.result.createObjectStore(STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
-async function saveState(){try{const db=await openDb();await new Promise((res,rej)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put({rows:state.rows,period:state.period,sourceFiles:state.sourceFiles,lastImportAt:state.lastImportAt},'state');tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});db.close();}catch(e){localStorage.setItem('financial-state',JSON.stringify({rows:state.rows,period:state.period,sourceFiles:state.sourceFiles,lastImportAt:state.lastImportAt}));}}
+async function saveState(snapshot=state,{strict=false}={}){
+  const {rows,period,sourceFiles,lastImportAt}=snapshot;
+  const data={rows,period,sourceFiles,lastImportAt};
+  try {
+    const db=await openDb();
+    try {
+      await new Promise((res,rej)=>{
+        const tx=db.transaction(STORE,'readwrite');
+        tx.oncomplete=res;
+        tx.onabort=tx.onerror=()=>rej(tx.error || new Error('Storage transaction aborted'));
+        tx.objectStore(STORE).put(data,'state');
+      });
+    } finally {db.close();}
+  } catch (error) {
+    // Do not fall back after a failed write: an older IndexedDB record
+    // would otherwise take precedence over the newer fallback on restart.
+    if (strict && typeof indexedDB !== 'undefined') throw error;
+    localStorage.setItem('financial-state',JSON.stringify(data));
+  }
+}
 async function loadState(){try{const db=await openDb();const saved=await new Promise((res,rej)=>{const tx=db.transaction(STORE);const req=tx.objectStore(STORE).get('state');req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error);});db.close();if(saved)Object.assign(state,saved);}catch{const s=localStorage.getItem('financial-state');if(s)Object.assign(state,JSON.parse(s));}}
 
 function bindEvents() {
