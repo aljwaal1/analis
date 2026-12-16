@@ -79,3 +79,13 @@
 .report-preview{min-width:0}
 .chart-wrap canvas{max-width:100%}
 .panel-head{flex-wrap:wrap}
+
+/* Financial values remain legible on narrow Android screens and at large text. */
+.kpi-value {font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi-foot {flex-wrap:wrap;line-height:1.45}
+.import-progress {margin-block-start:1rem;padding:.75rem 1rem;border:1px solid var(--border);border-radius:14px;background:#f3f8fa}
+.import-progress .progress-track {margin:0}
+.import-progress p {color:var(--text);font-size:.875rem;line-height:1.55;margin:.55rem 0 0;overflow-wrap:anywhere}
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar {transition:none}
+}

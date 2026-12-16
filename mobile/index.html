@@ -111,8 +111,8 @@
             <button class="btn primary" id="chooseFilesBtn">اختيار الملفات</button>
           </div>
           <div id="importProgress" class="import-progress hidden">
-            <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
-            <p id="progressText">جاري قراءة الملف…</p>
+            <div class="progress-track" aria-hidden="true"><div id="progressBar" class="progress-bar"></div></div>
+            <p id="progressText" role="status" aria-live="polite" aria-atomic="true">جاري قراءة الملف…</p>
           </div>
         </article>
         <div class="content-grid equal">

@@ -34,6 +34,7 @@ const VIEW_META = {
 
 const state = {
   rows: [],
+  view: 'dashboard',
   period: '',
   charts: {},
   quality: null,
@@ -173,10 +174,17 @@ function chart(name, canvasId, config) {
   });
 }
 
+function renderCurrentView() {
+  const render = {dashboard:renderDashboard,import:renderImport,quality:renderQuality,
+    statements:renderStatements,ratios:renderRatios,comparisons:renderComparisons,
+    insights:renderInsights,reports:renderReport};
+  render[state.view]?.();
+}
+
 function renderAll() {
   populatePeriods();
   state.quality = qualityCheck();
-  renderDashboard(); renderImport(); renderQuality(); renderStatements(); renderRatios(); renderComparisons(); renderInsights(); renderReport();
+  renderCurrentView();
 }
 
 function populatePeriods() {
@@ -388,13 +396,12 @@ async function importFiles(files) {
       return;
     }
     Object.assign(state,next);
-    state.quality=qualityCheck();
-    $('progressBar').style.width='100%'; $('progressText').textContent=`تم استيراد ${number(imported.length)} سجل بنجاح.`; showToast(`تم استيراد ${number(imported.length)} سجل${skippedSheets?`؛ أوراق غير صالحة أو فارغة: ${number(skippedSheets)}`:''}`); renderAll(); switchView('dashboard');
+    $('progressBar').style.width='100%'; $('progressText').textContent=`تم استيراد ${number(imported.length)} سجل بنجاح.`; showToast(`تم استيراد ${number(imported.length)} سجل${skippedSheets?`؛ أوراق غير صالحة أو فارغة: ${number(skippedSheets)}`:''}`); switchView('dashboard',{refreshData:true});
   } catch(err) { console.error(err); $('progressText').textContent='تعذر قراءة الملف. تأكد من تنسيق الأعمدة.'; showToast('حدث خطأ أثناء الاستيراد'); }
   setTimeout(()=>$('importProgress').classList.add('hidden'),1800);
 }
 async function loadSample() {
-  try { const text=await fetch('./sample_financial_data.csv').then(r=>r.text()); const wb=XLSX.read(text,{type:'string',raw:true}); const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}); state.rows=normalizeRows(raw);state.sourceFiles=['sample_financial_data.csv'];state.lastImportAt=new Date().toISOString();await saveState();renderAll();showToast('تم تحميل البيانات التجريبية');switchView('dashboard'); } catch(e){console.error(e);showToast('تعذر تحميل البيانات التجريبية');}
+  try { const text=await fetch('./sample_financial_data.csv').then(r=>r.text()); const wb=XLSX.read(text,{type:'string',raw:true}); const raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}); state.rows=normalizeRows(raw);state.sourceFiles=['sample_financial_data.csv'];state.lastImportAt=new Date().toISOString();await saveState();switchView('dashboard',{refreshData:true});showToast('تم تحميل البيانات التجريبية'); } catch(e){console.error(e);showToast('تعذر تحميل البيانات التجريبية');}
 }
 
 function download(name,content,type='text/plain;charset=utf-8') { const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
@@ -427,8 +434,9 @@ function setDrawer(requested,{restoreFocus=false}={}) {
   if(open) $('closeMenuBtn').focus();
   else if(restoreFocus&&mobile) $('menuBtn').focus();
 }
-function switchView(view,{focusHeading=false}={}) {
+function switchView(view,{focusHeading=false,refreshData=false}={}) {
   if(!VIEW_META[view]) return;
+  state.view=view;
   $$('.view').forEach(el=>el.classList.toggle('active',el.id===`view-${view}`));
   $$('.nav-item,.bottom-item').forEach(el=>{
     const current=el.dataset.view===view;
@@ -438,7 +446,7 @@ function switchView(view,{focusHeading=false}={}) {
   });
   const [title,sub]=VIEW_META[view];$('pageTitle').textContent=title;$('pageSubtitle').textContent=sub;
   setDrawer(false);
-  if(view==='statements')renderStatements();if(view==='ratios')renderRatios();if(view==='comparisons')renderComparisons();if(view==='insights')renderInsights();if(view==='reports')renderReport();
+  if(refreshData) renderAll(); else renderCurrentView();
   if(focusHeading) $('pageTitle').focus({preventScroll:true});
   window.scrollTo(0,0);
 }
@@ -487,7 +495,7 @@ function bindEvents() {
   ['quickImportBtn','chooseFilesBtn'].forEach(id=>$(id).addEventListener('click',e=>{e.stopPropagation();$('fileInput').click();}));
   $('dropZone').addEventListener('click',e=>{if(e.target.id!=='chooseFilesBtn')$('fileInput').click();});
   $('dropZone').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')$('fileInput').click();});
-  $('fileInput').addEventListener('change',e=>importFiles([...e.target.files]));
+  $('fileInput').addEventListener('change',e=>{const files=[...e.target.files];e.target.value='';importFiles(files);});
   ['dragenter','dragover'].forEach(ev=>$('dropZone').addEventListener(ev,e=>{e.preventDefault();$('dropZone').classList.add('dragging');}));
   ['dragleave','drop'].forEach(ev=>$('dropZone').addEventListener(ev,e=>{e.preventDefault();$('dropZone').classList.remove('dragging');}));
   $('dropZone').addEventListener('drop',e=>importFiles([...e.dataTransfer.files]));
