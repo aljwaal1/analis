@@ -20,7 +20,7 @@
 <button class="nav active" data-page="dashboard">لوحة المؤشرات</button><button class="nav" data-page="import">استيراد البيانات</button><button class="nav" data-page="horizontal">التحليل الأفقي</button><button class="nav" data-page="vertical">التحليل الرأسي</button><button class="nav" data-page="ratios">النسب المالية</button><button class="nav" data-page="expenses">تحليل المصروفات</button><button class="nav" data-page="revenue">تحليل الإيرادات</button><button class="nav" data-page="compare">المقارنات</button><button class="nav" data-page="cashflow">التدفقات النقدية</button><button class="nav" data-page="reports">التقارير والتصدير</button>
 </nav></aside><main><div id="connection" class="workspace-status noprint" role="status"></div><button id="refreshApp" class="btn soft noprint" hidden>فتح النسخة الجديدة</button>
 <section id="dashboard" class="page active"><div class="head"><div><h2>لوحة المؤشرات</h2><p id="dataSource"></p></div><div class="filters"><label>الفترة<select id="dashPeriod"></select></label><label>العملة<select id="dashCurrency"></select></label></div></div><div class="dashboard-actions noprint"><button class="btn primary" id="goImport">استيراد ملف</button><button class="btn soft" id="goReport">التقرير والتصدير</button><button class="btn soft" id="loadDemo">بيانات تجريبية</button></div><div id="kpis" class="cards"></div><p id="scopeNote" class="scope-note" role="status"></p><div class="grid"><div class="panel"><h3>اتجاه الإيرادات والمصروفات</h3><p class="hint">فترات مماثلة حتى الفترة المحددة، بالعملة المحددة.</p><div class="chart"><canvas id="trendChart" aria-label="اتجاه الإيرادات والمصروفات؛ القيم أسفل الرسم"></canvas></div><details id="trendData"><summary>عرض القيم حسب الفترة</summary><div class="table"><table><thead id="trendHead"></thead><tbody id="trendBody"></tbody></table></div></details></div><div class="panel"><h3>أهم الملاحظات</h3><div id="insights"></div></div></div></section>
-<section id="import" class="page"><div class="head"><div><h2>استيراد البيانات</h2><p>يدعم Excel وCSV مع تعيين الأعمدة.</p></div></div><div class="grid"><div class="panel"><div class="drop"><input id="file" type="file" accept=".xlsx,.xls,.csv,text/csv"><b>اختر ملفًا واحدًا</b><span>CSV يعمل دون إنترنت. قراءة Excel قد تتطلب اتصالًا.</span></div><div class="row" style="margin-top:10px"><button id="choose" class="btn primary">اختيار ملف</button><button id="clear" class="btn danger">مسح البيانات</button></div><div id="importStatus" class="status" role="status">لم يتم تحميل ملفات بعد.</div></div><div class="panel"><h3>القوالب</h3><p><a href="templates/financial_analysis_template.csv">تحميل قالب CSV</a></p><p><a href="samples/sample_financial_data.csv">تحميل ملف تجريبي</a></p><p>الحقول الأساسية: الفترة، البند، القيمة. الحقول الإضافية: القائمة، الفئة، الفرع، مركز التكلفة، العميل، نوع التدفق، الموازنة.</p></div></div><div class="panel"><h3>معاينة البيانات</h3><div class="table"><table><thead id="previewHead"></thead><tbody id="previewBody"></tbody></table></div></div></section>
+<section id="import" class="page"><div class="head"><div><h2>استيراد البيانات</h2><p>يدعم Excel وCSV مع تعيين الأعمدة.</p></div></div><div class="grid"><div class="panel"><div class="drop"><input id="file" type="file" accept=".xlsx,.xls,.csv,text/csv"><b>اختر ملفًا واحدًا</b><span>Excel وCSV يُقرآن محليًا ويعملان دون اتصال بعد اكتمال تجهيز التطبيق.</span></div><div class="row" style="margin-top:10px"><button id="choose" class="btn primary">اختيار ملف</button><button id="clear" class="btn danger">مسح البيانات</button></div><div id="importStatus" class="status" role="status">لم يتم تحميل ملفات بعد.</div></div><div class="panel"><h3>القوالب</h3><p><a href="templates/financial_analysis_template.csv">تحميل قالب CSV</a></p><p><a href="samples/sample_financial_data.csv">تحميل ملف تجريبي</a></p><p>الحقول الأساسية: الفترة، البند، القيمة. الحقول الإضافية: القائمة، الفئة، الفرع، مركز التكلفة، العميل، نوع التدفق، الموازنة.</p></div></div><div class="panel"><h3>معاينة البيانات</h3><div class="table"><table><thead id="previewHead"></thead><tbody id="previewBody"></tbody></table></div></div></section>
 <section id="horizontal" class="page"><div class="head"><div><h2>التحليل الأفقي</h2><p>مقدار ونسبة التغير بين فترتين.</p></div><div class="filters"><label>من<select id="hFrom"></select></label><label>إلى<select id="hTo"></select></label></div></div><div class="panel"><div class="chart"><canvas id="hChart"></canvas></div><div class="table"><table><thead id="hHead"></thead><tbody id="hBody"></tbody></table></div></div></section>
 <section id="vertical" class="page"><div class="head"><div><h2>التحليل الرأسي</h2><p>نسبة كل بند من إجمالي القائمة أو البيانات.</p></div><div class="filters"><label>الفترة<select id="vPeriod"></select></label><label>القائمة<select id="vStatement"></select></label></div></div><div class="panel"><div class="chart"><canvas id="vChart"></canvas></div><div class="table"><table><thead id="vHead"></thead><tbody id="vBody"></tbody></table></div></div></section>
 <section id="ratios" class="page"><div class="head"><div><h2>النسب المالية</h2><p>24 مؤشرًا. «غير متاح» يعني أن البيانات اللازمة غير مكتملة أو غير قابلة للقسمة. تُحتسب بعض النسب باستخدام رصيد الفترة لا متوسط الرصيد.</p></div><div class="filters"><label>الفترة<select id="rPeriod"></select></label></div></div><div id="ratioCards" class="ratio-grid"></div></section>
@@ -37,13 +37,14 @@
 <section id="cashflow" class="page"><div class="head"><div><h2>التدفقات النقدية</h2><p>البطاقات للفترة المختارة. الصافي يشمل التدفقات المصنّفة فقط؛ سجّل المدفوعات الاستثمارية والتمويلية بالسالب.</p></div></div><div id="cfKpis" class="cards"></div><div class="panel"><div class="chart"><canvas id="cfChart"></canvas></div><div class="table"><table><thead id="cfHead"></thead><tbody id="cfBody"></tbody></table></div></div></section>
 <section id="reports" class="page"><div class="head"><div><h2>التقارير والتصدير</h2><p>التقرير وملف CSV للفترة والعملة المحددتين. نسخة JSON تشمل جميع البيانات ويمكن استعادتها محليًا.</p></div></div><div class="row noprint" style="margin-bottom:12px"><button id="print" class="btn primary">طباعة / حفظ PDF</button><button id="csv" class="btn soft">CSV للفترة والعملة</button><button id="shareCsv" class="btn soft">مشاركة CSV للفترة والعملة</button><button id="json" class="btn soft">حفظ نسخة احتياطية JSON</button><button id="restore" class="btn soft">استعادة نسخة JSON</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p id="backupStatus" class="status noprint" role="status">النسخ والاستعادة على الجهاز، دون رفع الملفات.</p><div class="panel"><div id="report" class="report"></div></div></section>
 </main></div>
-<div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p>
+<div id="mapping" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mapHeading"><div class="modalbox"><div class="head"><div><h2 id="mapHeading">تعيين أعمدة الملف</h2><p id="mapTitle"></p></div><button id="mapClose" class="btn soft">إغلاق</button></div><p>اربط كل عمود بحقل واحد. الحقول المطلوبة: الفترة، البند، القيمة. حدّد الفئة لتمييز الإيرادات والمصروفات.</p><label id="workbookSheetField" hidden>الورقة المراد استيرادها<select id="workbookSheet"></select></label><p id="workbookSheetStatus" class="hint" role="status"></p><div id="mapGrid" class="mapgrid"></div><div class="map-options"><label>عملة للصفوف التي لا تذكرها (اختياري)<input id="defaultCurrency" maxlength="3" placeholder="مثال: SEK" autocomplete="off"></label><label>طريقة الحفظ<select id="importMode"><option value="replace">استبدال البيانات الحالية</option><option value="append">إضافة إلى البيانات الحالية</option></select></label></div><p id="mapFeedback" class="status" role="status" aria-live="polite"></p>
 <section id="importIssues" class="import-issues hidden" aria-labelledby="importIssuesHeading">
 <h3 id="importIssuesHeading">سجلات تحتاج إلى تصحيح</h3><p>الترقيم يبدأ من أول سجل غير فارغ بعد العناوين. صحّح الملف الأصلي وأعد اختياره، أو استورد السجلات الصالحة فقط.</p>
 <ol id="importIssueList"></ol><p id="moreImportIssues"></p>
 <label id="partialOption"><input type="checkbox" id="allowPartial"> أوافق على استبعاد السجلات غير الصالحة</label></section><div class="row" style="margin-top:12px"><button id="mapConfirm" class="btn primary">اعتماد البيانات</button></div></div></div><div id="toast" class="toast hidden" aria-hidden="true"><div id="toastAnnouncement" class="pwa-sr-status" role="status" aria-live="polite" aria-atomic="true"></div></div>
 <script type="module">
 import {readCsv,mapRows,writeCsv,currencyScope,code,comparablePeriods,financialRatios,classifiedCash,comparisonRows,writeComparisonCsv,readFinanceBackup,writeFinanceBackup,isRevenue as isRev,isExpense as isExp} from "./pwa-data.js";
+import {listSheets,readSheet} from "./pwa-workbook.js";
 import {connectOffline} from "./pwa-offline.js";
 const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}),pct=n=>Number(n||0).toFixed(2)+'%';
 const storageKey='fas_rows';
@@ -250,7 +251,7 @@ function refreshMapping(){
  return mappingPreview();
 }
 function mappingPreview(){
- if(!pending)return null;
+ if(!pending||!pending.records.length)return null;
  try{
   const currency=$('defaultCurrency').value.trim();
   if(currency&&!/^[a-z]{3}$/i.test(currency))throw 'اكتب رمز عملة من 3 حروف، مثل SEK.';
@@ -269,6 +270,7 @@ function mappingPreview(){
   return result;
  }catch(error){$('importIssues').classList.add('hidden');$('mapFeedback').textContent=typeof error==='string'?error:'عيّن الفترة والبند والقيمة، ولا تربط أكثر من عمود بالحقل نفسه.';$('mapConfirm').disabled=true;return null}
 }
+let pendingWorkbook=null;
 function openMap(name,{headers,records}){
  pending={name,records,fields:headers.map(suggest)};
  $('mapTitle').textContent=name;
@@ -284,13 +286,29 @@ function openMap(name,{headers,records}){
  $('defaultCurrency').value='';$('importMode').value='replace';$('importMode').querySelector('[value=append]').disabled=source==='sample'||!dataset.length;
  $('mapping').classList.remove('hidden');$('mapClose').focus();refreshMapping();
 }
-function closeMap(){pending=null;$('mapping').classList.add('hidden');$('choose').focus()}
+function selectWorkbookSheet(){
+ if(!pendingWorkbook)return;
+ const {library,book,name}=pendingWorkbook,selected=$('workbookSheet').value;
+ $('workbookSheetStatus').textContent='';
+ try{openMap(name+' · '+selected,readSheet(library,book,selected))}
+ catch(error){
+  pending=null;
+  $('mapGrid').replaceChildren();
+  $('mapFeedback').textContent='';
+  $('importIssues').classList.add('hidden');
+  $('mapConfirm').disabled=true;
+  $('workbookSheetStatus').textContent=error.message==='size'?'الورقة كبيرة جدًا. قسّمها أو احفظها بصيغة CSV.':'الورقة لا تحتوي على عنوان وسجل بيانات. اختر ورقة أخرى.';
+ }
+ $('workbookSheet').focus();
+}
+$('workbookSheet').onchange=selectWorkbookSheet;
+function closeMap(){pending=null;pendingWorkbook=null;$('mapping').classList.add('hidden');$('choose').focus()}
 let excelLoader;
 function excel(){
  if(globalThis.XLSX)return Promise.resolve(globalThis.XLSX);
  excelLoader??=new Promise((resolve,reject)=>{
   const script=document.createElement('script');
-  script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  script.src='./vendor/sheetjs-0.20.3.min.js';
   script.onload=()=>globalThis.XLSX?resolve(globalThis.XLSX):reject(Error('Excel unavailable'));
   script.onerror=reject;document.head.append(script);
  }).catch(error=>{excelLoader=null;throw error});
@@ -302,18 +320,25 @@ async function readFile(file){
  $('importStatus').textContent='قراءة الملف: '+file.name;
  try{
   if(file.size>15*1024*1024){$('importStatus').textContent='حجم الملف يتجاوز 15 ميغابايت. قسّم الملف ثم استورد الأجزاء.';return}
-  let parsed;
-  if(/\.csv$/i.test(file.name)||file.type==='text/csv')parsed=readCsv(await file.text());
-  else{
+  if(/\.csv$/i.test(file.name)||file.type==='text/csv'){
+   pendingWorkbook=null;
+   $('workbookSheetField').hidden=true;
+   $('workbookSheetStatus').textContent='';
+   openMap(file.name,readCsv(await file.text()));
+  }else{
    let library;
-   try {library=await excel()}catch{$('importStatus').textContent='تعذر تحميل قارئ Excel. جرّب الاتصال بالإنترنت أو استورد نسخة CSV بترميز UTF-8.';return}
-   const book=library.read(await file.arrayBuffer(),{type:'array'}),sheet=book.Sheets[book.SheetNames[0]];
-   const [headers,...records]=library.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:false});
-   if(!headers?.length||!records.length)throw new Error('empty');
-   parsed={headers,records};
+   try {library=await excel()}catch{$('importStatus').textContent='تعذر تحميل قارئ Excel المحلي. أعد فتح التطبيق أو استورد CSV بترميز UTF-8.';return}
+   const book=library.read(await file.arrayBuffer(),{type:'array'}),names=listSheets(book);
+   if(!names.length)throw new Error('empty');
+   pendingWorkbook={library,book,name:file.name};
+   $('mapTitle').textContent=file.name;
+   $('workbookSheet').replaceChildren(...names.map(name=>option(name,name)));
+   $('workbookSheetField').hidden=names.length===1;
+   $('mapping').classList.remove('hidden');
+   selectWorkbookSheet();
+   if(names.length===1)$('mapClose').focus();
   }
-  $('importStatus').textContent='راجع الأعمدة قبل حفظ البيانات.';
-  openMap(file.name,parsed);
+  $('importStatus').textContent='راجع الورقة والأعمدة قبل حفظ البيانات.';
  }catch{$('importStatus').textContent='تعذرت قراءة الملف. تأكد أنه يحتوي على عناوين أعمدة وسجلات، وأن CSV بترميز UTF-8.'}
  finally{$('choose').disabled=false;$('file').value=''}
 }
