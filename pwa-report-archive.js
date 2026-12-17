@@ -51,24 +51,37 @@ export function makeReportSnapshot(label,text,count,created,id){
 export function openReportArchive(){
  return new Promise((resolve,reject)=>{
   const request=indexedDB.open('analis-local-report-archive',1);
-  request.onupgradeneeded=()=>request.result.createObjectStore('reports',{keyPath:'id'});
+  request.onupgradeneeded=()=>{
+   request.result.createObjectStore('reports',{keyPath:'id'});
+   request.result.createObjectStore('report-payloads');
+  };
   let resolved=false;
   request.onblocked=()=>{resolved=true;reject(Error('database blocked'))};
   request.onerror=()=>{resolved=true;reject(request.error)};
   request.onsuccess=()=>{if(resolved){request.result.close();return}request.result.onversionchange=()=>request.result.close();resolve(request.result)};
  });
 }
-async function archiveTransaction(mode,operation){
+async function archiveTransaction(stores,mode,operation){
  const db=await openReportArchive();
  try{return await new Promise((resolve,reject)=>{
-   const tx=db.transaction('reports',mode),request=operation(tx.objectStore('reports'));
+   const tx=db.transaction(stores,mode),request=operation(tx);
    tx.oncomplete=()=>resolve(request.result);
    tx.onabort=()=>reject(tx.error||request.error||Error('archive transaction failed'));
   })}finally{db.close()}
 }
-export const saveReport=record=>archiveTransaction('readwrite',store=>store.add(record));
-export const loadReports=()=>archiveTransaction('readonly',store=>store.getAll());
-export const removeReport=id=>archiveTransaction('readwrite',store=>store.delete(id));
+const archiveStores=['reports','report-payloads'];
+export function saveReport({text,...meta}){
+ return archiveTransaction(archiveStores,'readwrite',tx=>{
+  tx.objectStore('report-payloads').add(text,meta.id);
+  return tx.objectStore('reports').add(meta);
+ });
+}
+export const loadReports=()=>archiveTransaction(['reports'],'readonly',tx=>tx.objectStore('reports').getAll());
+export const loadReportText=id=>archiveTransaction(['report-payloads'],'readonly',tx=>tx.objectStore('report-payloads').get(id));
+export const removeReport=id=>archiveTransaction(archiveStores,'readwrite',tx=>{
+ tx.objectStore('report-payloads').delete(id);
+ return tx.objectStore('reports').delete(id);
+});
 
 export function writeSnapshotComparisonCsv(lines,scope,baseName,nextName){
  const cell=v=>{
