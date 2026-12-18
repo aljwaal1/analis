@@ -1,0 +1,5 @@
+@media(prefers-color-scheme:dark){
+.explapp-shell{--bg:#101827;--card:#19253a;--txt:#eff5ff;--mut:#b1c2db;--bd:#61718a} .explapp-shell :is(aside,input,select,textarea,.modalbox){background:var(--card);color:var(--txt)}
+}
+.explapp-shell :is(input,select,textarea){font-size:max(16px,1rem)}
+.explapp-shell{padding-block-start:0}.explapp-shell .shell{min-height:calc(100dvh - var(--top-height))}

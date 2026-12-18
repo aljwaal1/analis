@@ -1,6 +1,6 @@
 const PREFIX='financial-analysis-suite-';
-const CACHE=PREFIX+'ios-dec18-offline-report-archive-decimals-v2';
-const CORE=['index.html','pwa-data.js','pwa-workbook.js','pwa-report-archive.js','pwa-report-archive-ui.js','vendor/sheetjs-0.20.3.min.js','pwa-offline.js','pwa-ios.css','manifest.webmanifest','assets/icons/icon.svg','templates/financial_analysis_template.csv','samples/sample_financial_data.csv'];
+const CACHE=PREFIX+'ios-dec18-foundation-v3';
+const CORE=['explapp-base.v1.css','explapp-ios.v1.css','explapp-ui.v1.mjs','index.html','pwa-data.js','pwa-workbook.js','pwa-report-archive.js','pwa-report-archive-ui.js','vendor/sheetjs-0.20.3.min.js','pwa-offline.js','pwa-ios.css','manifest.webmanifest','assets/icons/icon.svg','templates/financial_analysis_template.csv','samples/sample_financial_data.csv'];
 const scoped=path=>new URL(path,self.registration.scope).href;
 self.addEventListener('install',event=>{
  event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE.map(path=>new Request(scoped(path),{cache:'reload'})))));

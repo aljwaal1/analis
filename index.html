@@ -13,8 +13,8 @@
 @media(max-width:560px){.app .brand,.app .caption,.sectionTitle>*,.head>*{min-inline-size:0}.caption,.sectionTitle p,.head p{overflow-wrap:anywhere}button,select{min-block-size:44px}.app .hero{padding:clamp(12px,4vw,20px)}.app .hero .top{flex-wrap:wrap;gap:8px}.app .timer,.app .speedNum,.app .speed{font-variant-numeric:tabular-nums;white-space:nowrap}}@media(max-width:560px){.page .head{align-items:stretch;gap:12px;flex-wrap:wrap}.page .filters{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px}.page .filters select{width:100%;max-width:100%}}
 </style>
 <link rel="stylesheet" href="./pwa-ios.css">
-</head>
-<body>
+<link rel="stylesheet" href="./explapp-base.v1.css"><link rel="stylesheet" href="./explapp-ios.v1.css"></head>
+<body class="explapp-shell">
 <header class="top"><img src="assets/icons/icon.svg" alt=""><div><h1>منصة التحليل المالي</h1><p>تحليل أفقي ورأسي ونسب ومصروفات وإيرادات وتدفقات نقدية</p></div><div class="actions"><button id="install" class="btn light hidden">تثبيت</button><button id="sample" class="btn light">بيانات تجريبية</button><button id="menu" class="btn light" aria-label="الأقسام" aria-controls="side" aria-expanded="false">☰</button></div></header>
 <div class="shell"><aside id="side"><nav aria-label="أقسام التحليل">
 <button class="nav active" data-page="dashboard">لوحة المؤشرات</button><button class="nav" data-page="import">استيراد البيانات</button><button class="nav" data-page="horizontal">التحليل الأفقي</button><button class="nav" data-page="vertical">التحليل الرأسي</button><button class="nav" data-page="ratios">النسب المالية</button><button class="nav" data-page="expenses">تحليل المصروفات</button><button class="nav" data-page="revenue">تحليل الإيرادات</button><button class="nav" data-page="compare">المقارنات</button><button class="nav" data-page="cashflow">التدفقات النقدية</button><button class="nav" data-page="reports">التقارير والتصدير</button><button class="nav" data-page="archive">أرشيف التقارير</button>
@@ -54,6 +54,7 @@
 <script type="module">
 import {readCsv,mapRows,writeCsv,currencyScope,code,comparablePeriods,financialRatios,classifiedCash,comparisonRows,writeComparisonCsv,readFinanceBackup,writeFinanceBackup,isRevenue as isRev,isExpense as isExp} from "./pwa-data.js";
 import {listSheets,readSheet} from "./pwa-workbook.js";
+import {modal} from "./explapp-ui.v1.mjs";
 import {connectOffline} from "./pwa-offline.js";
 import {mountReportArchive} from "./pwa-report-archive-ui.js";
 const $=id=>document.getElementById(id),fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}),pct=n=>Number(n||0).toFixed(2)+'%';
@@ -441,7 +442,7 @@ $('backupFile').onchange=async event=>{
  try{
   if(file.size>15*1024*1024)throw new Error('large');
   const next=readFinanceBackup(await file.text());
-  if(!confirm('النسخة تحتوي على '+fmt(next.rows.length)+' سجلًا'+(next.source==='sample'?' تجريبيًا':'')+' وستستبدل البيانات الحالية. هل تريد استعادتها؟')){
+  if(!await modal.confirm('النسخة تحتوي على '+fmt(next.rows.length)+' سجلًا'+(next.source==='sample'?' تجريبيًا':'')+' وستستبدل البيانات الحالية. هل تريد استعادتها؟')){
    status.textContent='تم الإلغاء. لم تتغير البيانات الحالية.';return;
   }
   if(!persist(next.rows,next.source)){status.textContent=$('importStatus').textContent;return}
