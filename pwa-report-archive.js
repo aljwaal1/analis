@@ -5,6 +5,24 @@ const usable=r=>r&&Number.isFinite(r.value)&&!!trim(r.period)&&!!trim(r.currency
 const scopeKey=(period,code)=>JSON.stringify([period,code]);
 const maxBytes=15*1024*1024;
 
+// The importer stores Numbers. Use their shortest round-trippable decimal forms
+// for accumulation and subtraction, then convert the completed amounts for display.
+function decimal(value){
+ const [mantissa,exponent='0']=String(value).split('e');
+ const [whole,fraction='']=mantissa.split('.');
+ return {units:BigInt(whole+fraction),scale:fraction.length-Number(exponent)};
+}
+function addDecimal(a,b,sign=1n){
+ if(!a)return b;
+ const scale=Math.max(a.scale,b.scale);
+ return {units:a.units*10n**BigInt(scale-a.scale)+sign*b.units*10n**BigInt(scale-b.scale),scale};
+}
+function numberOfDecimal(value){
+ if(!value)return null;
+ const n=Number(String(value.units)+'e'+String(-value.scale));
+ return Number.isFinite(n)?n:null;
+}
+
 export function commonReportScopes(base,next){
  const left=new Set(base.filter(usable).map(r=>scopeKey(...rowScope(r))));
  const scopes=new Map();
@@ -28,14 +46,13 @@ export function compareReportSnapshots(base,next,scope){
    if(!item)continue;
    const key=JSON.stringify([statement,category,item]);
    const line=grouped.get(key)||{statement,category,item,base:null,next:null};
-   line[side]=(line[side]??0)+row.value;
+   line[side]=addDecimal(line[side],decimal(row.value));
    grouped.set(key,line);
   }
  }
  return [...grouped.values()].map(row=>{
-  const base=Number.isFinite(row.base)?row.base:null,next=Number.isFinite(row.next)?row.next:null;
-  const difference=base!==null&&next!==null?next-base:null;
-  const delta=Number.isFinite(difference)?difference:null;
+  const base=numberOfDecimal(row.base),next=numberOfDecimal(row.next);
+  const delta=base!==null&&next!==null?numberOfDecimal(addDecimal(row.next,row.base,-1n)):null;
   const percentage=delta!==null&&base>0?delta/base*100:null;
   return {...row,base,next,delta,rate:Number.isFinite(percentage)?percentage:null};
  }).sort((a,b)=>a.statement.localeCompare(b.statement,'ar')||a.category.localeCompare(b.category,'ar')||a.item.localeCompare(b.item,'ar'));

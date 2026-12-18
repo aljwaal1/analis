@@ -48,3 +48,19 @@ test('comparison CSV neutralizes formulas in labels while preserving signed numb
  assert.ok(csv.includes('"\'@أساس"'));
  assert.ok(csv.includes('"\' =1+9","-50","0","50",""'));
 });
+
+test('decimal lines have an exact zero change and CSV does not emit a phantom delta',()=>{
+ const scope={period:'2025',currency:'JOD'};
+ const [actual]=compareReportSnapshots([row('البند',0.1),row('البند',0.2)],[row('البند',0.3)],scope);
+ assert.deepEqual([actual.base,actual.next,actual.delta,actual.rate],[0.3,0.3,0,0]);
+ assert.ok(writeSnapshotComparisonCsv([actual],scope,'قبل','بعد').includes('"0.3","0.3","0","0"'));
+});
+
+test('decimal sums retain signed differences and support scientific notation and cancellation',()=>{
+ const scope={period:'2025',currency:'JOD'};
+ const a=[row('A',1e16),row('A',1e-8),row('A',-1e16),row('B',-10.001)];
+ const b=[row('A',2e-8),row('B',-10.002)];
+ const [x,y]=compareReportSnapshots(a,b,scope);
+ assert.deepEqual([x.base,x.next,x.delta,x.rate],[1e-8,2e-8,1e-8,100]);
+ assert.deepEqual([y.base,y.next,y.delta,y.rate],[-10.001,-10.002,-0.001,null]);
+});

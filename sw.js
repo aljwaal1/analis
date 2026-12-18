@@ -1,5 +1,5 @@
 const PREFIX='financial-analysis-suite-';
-const CACHE=PREFIX+'ios-dec17-offline-report-archive-v1';
+const CACHE=PREFIX+'ios-dec18-offline-report-archive-decimals-v2';
 const CORE=['index.html','pwa-data.js','pwa-workbook.js','pwa-report-archive.js','pwa-report-archive-ui.js','vendor/sheetjs-0.20.3.min.js','pwa-offline.js','pwa-ios.css','manifest.webmanifest','assets/icons/icon.svg','templates/financial_analysis_template.csv','samples/sample_financial_data.csv'];
 const scoped=path=>new URL(path,self.registration.scope).href;
 self.addEventListener('install',event=>{

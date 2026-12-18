@@ -14,7 +14,8 @@ Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/"
 
 def rows(value, currency="JOD"):
-    return [{"period":"2025","currency":currency,"statement":"قائمة الدخل","category":"نتيجة","item":"التسوية","value":value}]
+    return [{"period":"2025","currency":currency,"statement":"قائمة الدخل","category":"نتيجة","item":item,"value":amount}
+            for item,amount in [("التسوية",value),*[("الكسور",x) for x in ([0.1,0.2] if value==-50 else [0.3])]]]
 
 def nav(page, section):
     button=page.locator(f'[data-page="{section}"]')
@@ -56,8 +57,11 @@ with sync_playwright() as tool:
         page.locator('#archiveBaseline').select_option(base)
         page.locator('#archiveCandidate').select_option(cand)
         cells=page.locator('#archiveCompareBody tr td')
-        expect(cells).to_have_count(7)
-        assert cells.all_text_contents()[3:]==['-50','0','50','—']
+        expect(cells).to_have_count(14)
+        lines={tr.locator('td').nth(2).inner_text():tr.locator('td').all_text_contents()[3:]
+               for tr in page.locator('#archiveCompareBody tr').all()}
+        assert lines['التسوية']==['-50','0','50','—']
+        assert lines['الكسور']==['0.3','0.3','0','0%']
         with page.expect_download() as csv:
             page.locator('#archiveCompareExport').click()
         assert '\"-50\",\"0\",\"50\",\"\"' in csv.value.path().read_text(encoding='utf-8')
